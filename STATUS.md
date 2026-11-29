@@ -11,6 +11,7 @@
 - 2026-11-30: ধাপ ১ শেষ — STEP-01-REAL-FLOW.md। zero-width-guard নিজের রিপোতেই আছে, তবে .zombiecoder/docs/data বাদ, homoglyph নেই। বুট: start.sh → start.js → build → dist/api.js, প্রতিবার rebuild, manifest না থাকলে fail। PORT ৩০০০/৫০৫০ অমিল এখনো UNVERIFIED।
 - 2026-11-30: ধাপ ২ শেষ — STEP-02-BUILD-NETWORK.md। PORT-এর সত্য ৫০৫০ (lib/env.js), start.sh-এর ৩০০০ শুধু দেখানো ফলব্যাক। Caddy ৮০/৪৪৩, tls internal, admin edge-এ ৪০৪। UDS এক সকেটে MCP + OpenAI, প্রথম বাইটে প্রোটোকল ঠিক হয়। টেমপ্লেট দুইটা — ডুপ্লিকেট। UDS overhead মাপা হয়নি।
 - 2026-11-30: ধাপ ৩-৬ একসাথে শেষ — STEP-03/04/05/06। persona-তে provider নেই, security-hero-র কমেন্ট আর মডেল মেলে না, capability unknown ⇒ allow। মেমরি SQLite-তে, WAL, retention ১৪ দিন/৫০MB। DB-তে JSON array — ১NF ভাঙে, ইচ্ছে করেই। টুল: ৩৬ documented, ১৩১ live — ১০১/১৫৫ পুরনো। সিলেবাস একটাই, append-only, duplicate-safe, ১৬MB পর্যন্ত।
+- 2026-11-30: ধাপ ৭-৮ শেষ — STEP-07/08। কঠিন নিয়ম: হার্ডকোড নয়, অসংগতি নয়। OpenCode URL দুইটা (.env.example inference/openai/v1 বনাম defaults.js zen/v1), PORT/টেমপ্লেট/edge অসংগতি তালিকায়। P0 এখনো খোলা — ইন্টারনেটে খুলবে না।
 
 ## UNVERIFIED
 

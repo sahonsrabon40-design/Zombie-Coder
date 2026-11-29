@@ -54,6 +54,13 @@
 - `jsonResponse(res, N, {` ৯২ বার — `jsonError(res, code, msg)` helper। log-এর method/url/status/elapsed ব্লক ৮ বার — `requestLog` helper।
 - অবস্থা: যাচাই হয়েছে (ধাপ ১৩)
 
+## টুকরো ১৯ — প্রোভাইডার মিরর + লুপব্যাক নিয়ম দুই জায়গা
+- মিরর লেখা/পড়া `syncModelsToDb` + `loadProvidersFromDb`-এর ভেতরে; `serializeModelList` + `providerRequiresKey` + `isLoopbackUrl` api.js-এ।
+- এক করতে হবে: একটাই `provider-mirror.js` (লেখা + পড়া, চাবি ছোঁয় না)।
+- `isLoopbackHost` নিয়ম এখন lib/net.js + provider-mirror.js — দুই জায়গায়। আসল এক করতে হলে মডিউলকে lib/net.js require করতে হবে।
+- `/llama/i` নাম-চেক (providerDisplayName) — নাম দিয়ে অনুমান, হার্ডকোডের কাছাকাছি।
+- অবস্থা: যাচাই হয়েছে (ফেজ B ধাপ ৩)
+
 ## টুকরো ১৮ — মডেল সিড api.js-এর ভেতরে + পার্সার ×২ জায়গা
 - `syncModelsToDb` (api.js:1462) + `parseModelsEnv` (826) + `parseCustomModelsEnv` (872) — সব api.js-এর ভেতরে; রিমোট ফলব্যাক আলাদা।
 - এক করতে হবে: একটাই `models-seed.js` (ENV → DB upsert), পার্সার এক জায়গায় (phase-b/models-seed.js)।

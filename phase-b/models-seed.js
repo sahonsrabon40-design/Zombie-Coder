@@ -2,6 +2,26 @@
 // provider or model names; the caller supplies the provider list.
 "use strict";
 
+const path = require("node:path");
+
+function modelKind(m) {
+  const declared = typeof m === "object" && m ? String(m.type || "").toLowerCase() : "";
+  if (declared === "chat" || declared === "other") return declared;
+  const api = String(apiModelName(m) || "").toLowerCase();
+  if (/(embed|rerank|moderation|whisper|tts|vision-encoder)/.test(api)) return "other";
+  return "chat";
+}
+
+function providerDisplayName(id, p) {
+  const socketPath = String((p && p.socketPath) || "");
+  if (socketPath) {
+    const base = path.basename(socketPath).replace(/\.sock$/i, "");
+    if (/llama/i.test(base) || /llama/i.test(socketPath)) return "llama UDS";
+    return (base || id) + " UDS";
+  }
+  return (p && p.name) || id;
+}
+
 function parseModelsEnv(str) {
   if (!str || !str.trim()) return [];
   return str
@@ -71,7 +91,7 @@ function seedModels({ db, providers }) {
       const name = modelName(m);
       const apiModel = apiModelName(m);
       if (!name || !apiModel) throw new Error("models-seed: model without name: " + JSON.stringify(m));
-      upsert.run(p.id, name, apiModel, p.name || p.id, p.type || "openai", priority, now);
+      upsert.run(p.id, name, apiModel, providerDisplayName(p.id, p), modelKind(m), priority, now);
       synced++;
     }
   }
@@ -85,4 +105,4 @@ function seedModels({ db, providers }) {
   return { ok: true, synced, staleDeleted: stale.changes || 0, pinnedKept };
 }
 
-module.exports = { parseModelsEnv, parseCustomModelsEnv, seedModels };
+module.exports = { parseModelsEnv, parseCustomModelsEnv, modelKind, providerDisplayName, seedModels };

@@ -25,12 +25,27 @@ const providers1 = [
   { id: "opencode", name: "OpenCode", type: "openai", priority: 6, models: s.parseModelsEnv("a=>a1, b:b1") },
   { id: "groq", name: "Groq", type: "openai", priority: 2, models: s.parseModelsEnv("c") },
 ];
+assert.equal(s.modelKind("plain-model"), "chat");
+assert.equal(s.modelKind({ name: "text-embedding-3", apiModel: "text-embedding-3" }), "other");
+assert.equal(s.modelKind({ name: "x", apiModel: "x", type: "other" }), "other");
+assert.equal(s.providerDisplayName("opencode", { name: "OpenCode" }), "OpenCode");
+assert.equal(s.providerDisplayName("bridge", { socketPath: "/tmp/llama.sock" }), "llama UDS");
+assert.equal(s.providerDisplayName("bridge", { socketPath: "/tmp/bridge.sock" }), "bridge UDS");
+
 const r1 = s.seedModels({ db, providers: providers1 });
 assert.deepEqual(r1, { ok: true, synced: 3, staleDeleted: 0, pinnedKept: 0 });
 assert.equal(db.prepare("SELECT COUNT(*) c FROM models").get().c, 3);
 assert.equal(
   db.prepare("SELECT api_model FROM models WHERE provider='opencode' AND name='a'").get().api_model,
   "a1"
+);
+assert.equal(
+  db.prepare("SELECT type FROM models WHERE provider='opencode' AND name='a'").get().type,
+  "chat"
+);
+assert.equal(
+  db.prepare("SELECT provider_name FROM models WHERE provider='opencode' AND name='a'").get().provider_name,
+  "OpenCode"
 );
 
 db.prepare(

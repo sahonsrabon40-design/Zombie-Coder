@@ -28,7 +28,10 @@
 - `ensureModelsRegistry` (৪৫৮৯-৪৫৯৬) মুছবে — একটাই-সিড সিদ্ধান্তে রিমোট ফলব্যাক নেই।
 - **আলাদা থাকে (পরের ধাপ):** providers মিরর (১৪৯৩-১৫৬৩) — ওটা প্রোভাইডার কনফিগ (key/URL), মডেল নয়; আলাদা মডিউলে বের করতে হবে। api_key খালি INSERT + source='env' বনাম 'db' নিয়মটা সেখানেই থাকবে।
 
-## ৫ — খোলা (UNVERIFIED)
+## ৫ — সংশোধন (ধাপ ৩-এ ধরা পড়েছে)
+- ধাপ ২-এর প্রথম সংস্করণে দুটো ভুল ছিল: type কলামে `p.type` লেখা হয়েছিল (আসলে `modelKind` — "chat"/"other" লাগে), আর provider_name-এ `p.name` (আসলে `providerDisplayName` — UDS হলে "llama UDS" হয়)। দুটোই ঠিক করা হয়েছে (`models-seed.js`-এ ফাংশন যোগ + টেস্টে assertion)। বিস্তারিত ধাপ ৩-এর §২-এ।
+
+## ৬ — খোলা (UNVERIFIED)
 - OpenCode URL অসঙ্গতি এখনো UNVERIFIED (defaults zen/v1 বনাম .env.example inference/openai/v1) — সিড baseUrl নেয় কলারের কাছ থেকে, কোনোটাই হার্ডকোড করে না।
 - CUSTOM_PROVIDER_N_* ENV-র পুরো চুক্তি (.env.example-এর ১২০ লাইনের পরে কী আছে) এই ধাপে পড়া হয়নি।
 - লাইভ যাচাই UNVERIFIED — কোলাব এন্ডপয়েন্ট দিয়ে যাচাইয়ের ধাপে।

@@ -1,0 +1,1 @@
+{"domain":"performance","forbidden":["claim-improvement-without-measurement"],"id":"perf-wizard","modelId":"nvidia/nemotron-3.5-bolt-e4b","name":"Performance Wizard - Rashed","priority":null,"provider":null,"requires":[],"role":"performance","tools":[],"triggers":["performance","latency","caching","profiling","memory"]}

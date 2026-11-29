@@ -8,6 +8,7 @@
 - ক্লোন পুশ বাকি: /tmp/zombiebd এখন নেই (ephemeral)। পুরো ক্লোন আবার এনে পুশ করতে সিস্টেমের ঝুঁকি-সতর্কতা অনুযায়ী ভাইয়ার স্পষ্ট অনুমতি লাগবে।
 - 2026-11-30: adapter চেক শেষ — CHECKLIST-ADAPTER.md। P0: কনটেক্সট বাজেট তিনটে, একটা সত্য নেই (৬৪০০ অক্ষর / ৩২০০০ বাইট / ৪MB focus)। ক্লোন নয়, GitHub read-only দিয়ে পড়া।
 - 2026-11-30: টপ-টু-বটম চেকলিস্ট — CHECKLIST-ZOMBIEBD-TOP-TO-BOTTOM.md + tools/check-hidden-chars.py। নিজের ১৪টা ফাইলে হিডেন চর ০টা। মাঝখান দিয়ে কিছু নয়, ধাপে ধাপে।
+- 2026-11-30: ধাপ ১ শেষ — STEP-01-REAL-FLOW.md। zero-width-guard নিজের রিপোতেই আছে, তবে .zombiecoder/docs/data বাদ, homoglyph নেই। বুট: start.sh → start.js → build → dist/api.js, প্রতিবার rebuild, manifest না থাকলে fail। PORT ৩০০০/৫০৫০ অমিল এখনো UNVERIFIED।
 
 ## UNVERIFIED
 

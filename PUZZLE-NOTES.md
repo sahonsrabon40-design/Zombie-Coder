@@ -54,6 +54,12 @@
 - `jsonResponse(res, N, {` ৯২ বার — `jsonError(res, code, msg)` helper। log-এর method/url/status/elapsed ব্লক ৮ বার — `requestLog` helper।
 - অবস্থা: যাচাই হয়েছে (ধাপ ১৩)
 
+## টুকরো ১৬ — সিড-একবার (api.js:4404) + রিমোট রেজিস্ট্রি
+- `seedAgentsFromPersonas()` শুধু খালি টেবিলে সিড করে, আর কখনো আপডেট করে না; ভাঙা এজেন্ট চুপচাপ বাদ পড়ে।
+- এক করতে হবে: একটাই বুটস্ট্র্যাপ-সিড মডিউল, upsert দিয়ে — ফাইল বদলালে DB বদলাবে (phase-a/bootstrap-seed.js)।
+- এজেন্ট ডেটা ৩ জায়গায় (agent/*.js, DB, .zombiecoder/agents/*.md) — ফাইল সিডের উৎস, DB রানটাইমের একমাত্র উৎস।
+- অবস্থা: যাচাই হয়েছে (ফেজ A ধাপ ৩)
+
 ## টুকরো ১৫ — “প্রমাণ ছাড়া দাবি নয়” ×৫-৬ (৯ পার্সোনা)
 - bug-hunter, code-guru, perf-wizard, qa-tyrant, security-hero (+ team-heart: proof-first) — এক নিয়ম, ৫-৬ ভাবে লেখা।
 - এক করতে হবে: শেয়ার এথিক্স মডিউলের নিয়ম ১ (ETHICS-MODULE-SPEC.md)।

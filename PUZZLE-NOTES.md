@@ -54,6 +54,12 @@
 - `jsonResponse(res, N, {` ৯২ বার — `jsonError(res, code, msg)` helper। log-এর method/url/status/elapsed ব্লক ৮ বার — `requestLog` helper।
 - অবস্থা: যাচাই হয়েছে (ধাপ ১৩)
 
+## টুকরো ১৭ — list[0] ×২ + supports allow ×৩
+- `chooseUsableModel` (model-choice.js:22) আর `pickUtilityModel` (api.js:2928) — দুজনেই প্রথমটা তুলে নেয়।
+- `supports()` (provider/index.js:98, 103, 105) — অচেনা মানে allow।
+- এক করতে হবে: একটাই `resolveModel` + fail-closed `supportsCapability` (phase-b/model-registry.js)।
+- অবস্থা: যাচাই হয়েছে (ফেজ B ধাপ ১)
+
 ## টুকরো ১৬ — সিড-একবার (api.js:4404) + রিমোট রেজিস্ট্রি
 - `seedAgentsFromPersonas()` শুধু খালি টেবিলে সিড করে, আর কখনো আপডেট করে না; ভাঙা এজেন্ট চুপচাপ বাদ পড়ে।
 - এক করতে হবে: একটাই বুটস্ট্র্যাপ-সিড মডিউল, upsert দিয়ে — ফাইল বদলালে DB বদলাবে (phase-a/bootstrap-seed.js)।

@@ -54,6 +54,11 @@
 - `jsonResponse(res, N, {` ৯২ বার — `jsonError(res, code, msg)` helper। log-এর method/url/status/elapsed ব্লক ৮ বার — `requestLog` helper।
 - অবস্থা: যাচাই হয়েছে (ধাপ ১৩)
 
+## টুকরো ১৮ — মডেল সিড api.js-এর ভেতরে + পার্সার ×২ জায়গা
+- `syncModelsToDb` (api.js:1462) + `parseModelsEnv` (826) + `parseCustomModelsEnv` (872) — সব api.js-এর ভেতরে; রিমোট ফলব্যাক আলাদা।
+- এক করতে হবে: একটাই `models-seed.js` (ENV → DB upsert), পার্সার এক জায়গায় (phase-b/models-seed.js)।
+- অবস্থা: যাচাই হয়েছে (ফেজ B ধাপ ২)
+
 ## টুকরো ১৭ — list[0] ×২ + supports allow ×৩
 - `chooseUsableModel` (model-choice.js:22) আর `pickUtilityModel` (api.js:2928) — দুজনেই প্রথমটা তুলে নেয়।
 - `supports()` (provider/index.js:98, 103, 105) — অচেনা মানে allow।

@@ -26,6 +26,25 @@ CREATE TABLE IF NOT EXISTS ethics_rules (
   updated_at INTEGER DEFAULT 0
 );
 
+-- providers table: columns as of api.js 1240. source 'env' rows mirror .env;
+-- source 'db' rows are admin-managed and their key/base URL are never
+-- overwritten by env. The providers mirror is extracted separately (Phase B).
+CREATE TABLE IF NOT EXISTS providers (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL DEFAULT '',
+  type TEXT NOT NULL DEFAULT 'openai',
+  base_url TEXT NOT NULL DEFAULT '',
+  api_key TEXT NOT NULL DEFAULT '',
+  models TEXT NOT NULL DEFAULT '',
+  socket_path TEXT NOT NULL DEFAULT '',
+  priority INTEGER DEFAULT 99,
+  enabled INTEGER DEFAULT 1,
+  requires_key INTEGER DEFAULT NULL,
+  source TEXT NOT NULL DEFAULT 'db',
+  created_at INTEGER DEFAULT 0,
+  updated_at INTEGER DEFAULT 0
+);
+
 -- models table: columns as of api.js 1221 plus migrations 1317-1328.
 -- supports_* NULL means unknown, and unknown means DENY (Phase B).
 CREATE TABLE IF NOT EXISTS models (

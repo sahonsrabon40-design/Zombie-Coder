@@ -1,0 +1,88 @@
+// Models seed: ENV lists -> models table. No remote download, no hardcoded
+// provider or model names; the caller supplies the provider list.
+"use strict";
+
+function parseModelsEnv(str) {
+  if (!str || !str.trim()) return [];
+  return str
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      const arrow = entry.indexOf("=>");
+      if (arrow > 0) {
+        return { name: entry.slice(0, arrow).trim(), apiModel: entry.slice(arrow + 2).trim() };
+      }
+      const idx = entry.indexOf(":");
+      if (idx > 0) {
+        return { name: entry.slice(0, idx).trim(), apiModel: entry.slice(idx + 1).trim() };
+      }
+      return entry;
+    });
+}
+
+function parseCustomModelsEnv(str) {
+  if (!str || !str.trim()) return [];
+  return str
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      const idx = entry.indexOf("=>");
+      if (idx > 0) {
+        const name = entry.slice(0, idx).trim();
+        const apiModel = entry.slice(idx + 2).trim();
+        if (name && apiModel) return { name, apiModel };
+      }
+      return entry;
+    });
+}
+
+function modelName(m) {
+  return typeof m === "string" ? m : String(m.name || "").trim();
+}
+
+function apiModelName(m) {
+  if (typeof m === "string") return m;
+  return String(m.apiModel || m.name || "").trim();
+}
+
+function seedModels({ db, providers }) {
+  if (!db) throw new Error("models-seed: no db handle");
+  if (!Array.isArray(providers)) throw new Error("models-seed: providers must be an array");
+  const now = Date.now();
+  const upsert = db.prepare(`
+    INSERT INTO models (provider, name, api_model, provider_name, type, priority, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(provider, name) DO UPDATE SET
+      api_model = excluded.api_model,
+      provider_name = excluded.provider_name,
+      type = excluded.type,
+      priority = excluded.priority,
+      updated_at = excluded.updated_at
+  `);
+  let synced = 0;
+  for (const p of providers) {
+    if (!p || !p.id) throw new Error("models-seed: provider without id");
+    const models = Array.isArray(p.models) ? p.models : [];
+    if (models.length === 0) continue;
+    const priority = Number.isFinite(Number(p.priority)) ? Number(p.priority) : 99;
+    for (const m of models) {
+      const name = modelName(m);
+      const apiModel = apiModelName(m);
+      if (!name || !apiModel) throw new Error("models-seed: model without name: " + JSON.stringify(m));
+      upsert.run(p.id, name, apiModel, p.name || p.id, p.type || "openai", priority, now);
+      synced++;
+    }
+  }
+  if (synced === 0) return { ok: false, reason: "no-models-in-env", synced: 0, staleDeleted: 0, pinnedKept: 0 };
+  const stale = db
+    .prepare("DELETE FROM models WHERE updated_at < ? AND COALESCE(pinned,0) = 0")
+    .run(now);
+  const pinnedKept = db
+    .prepare("SELECT COUNT(*) c FROM models WHERE COALESCE(pinned,0) = 1")
+    .get().c;
+  return { ok: true, synced, staleDeleted: stale.changes || 0, pinnedKept };
+}
+
+module.exports = { parseModelsEnv, parseCustomModelsEnv, seedModels };

@@ -54,6 +54,11 @@
 - `jsonResponse(res, N, {` ৯২ বার — `jsonError(res, code, msg)` helper। log-এর method/url/status/elapsed ব্লক ৮ বার — `requestLog` helper।
 - অবস্থা: যাচাই হয়েছে (ধাপ ১৩)
 
+## টুকরো ১৫ — “প্রমাণ ছাড়া দাবি নয়” ×৫-৬ (৯ পার্সোনা)
+- bug-hunter, code-guru, perf-wizard, qa-tyrant, security-hero (+ team-heart: proof-first) — এক নিয়ম, ৫-৬ ভাবে লেখা।
+- এক করতে হবে: শেয়ার এথিক্স মডিউলের নিয়ম ১ (ETHICS-MODULE-SPEC.md)।
+- অবস্থা: যাচাই হয়েছে (ফেজ A ধাপ ১)
+
 ## টুকরো ১৪ — ছোট normalize প্যাটার্ন
 - `String(… || "")` ×৮৬, `Array.isArray(` ×৫১, `.slice(0, …)` ×১০৬, `JSON.parse` ×৬১ / `stringify` ×৮৭।
 - একটা `safeStr` / `safeArr` helper-এ আনা যায় কিনা — এখনো ঠিক হয়নি, শুধু নোট।

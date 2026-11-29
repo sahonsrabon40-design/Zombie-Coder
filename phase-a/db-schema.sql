@@ -45,6 +45,14 @@ CREATE TABLE IF NOT EXISTS providers (
   updated_at INTEGER DEFAULT 0
 );
 
+-- settings table: exact DDL as of api.js 1336-1338. Persisted runtime state
+-- (provider_disabled, runtime_config). Added in Phase B step 4.
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at INTEGER DEFAULT 0
+);
+
 -- models table: columns as of api.js 1221 plus migrations 1317-1328.
 -- supports_* NULL means unknown, and unknown means DENY (Phase B).
 CREATE TABLE IF NOT EXISTS models (

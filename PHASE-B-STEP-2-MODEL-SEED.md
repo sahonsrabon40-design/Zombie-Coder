@@ -31,6 +31,9 @@
 ## ৫ — সংশোধন (ধাপ ৩-এ ধরা পড়েছে)
 - ধাপ ২-এর প্রথম সংস্করণে দুটো ভুল ছিল: type কলামে `p.type` লেখা হয়েছিল (আসলে `modelKind` — "chat"/"other" লাগে), আর provider_name-এ `p.name` (আসলে `providerDisplayName` — UDS হলে "llama UDS" হয়)। দুটোই ঠিক করা হয়েছে (`models-seed.js`-এ ফাংশন যোগ + টেস্টে assertion)। বিস্তারিত ধাপ ৩-এর §২-এ।
 
+## ৫ক — সংশোধন (ধাপ ৪-এ ধরা পড়েছে)
+- ধাপ ২-এর extraction-এ আসল `syncModelsToDb`-এর লাইন ১৪৭৮ (`if (p.enabled === false) continue;`) বাদ পড়েছিল — বন্ধ প্রোভাইডারের মডেলও সিড হচ্ছিল। বুট টেস্টে ধরা পড়েছে (synced ৪, হওয়ার কথা ২)। ঠিক করা হয়েছে + টেস্টে বন্ধ-প্রোভাইডার কেস যোগ হয়েছে। বিস্তারিত ধাপ ৪-এর ফিক্স ২-এ।
+
 ## ৬ — খোলা (UNVERIFIED)
 - OpenCode URL অসঙ্গতি এখনো UNVERIFIED (defaults zen/v1 বনাম .env.example inference/openai/v1) — সিড baseUrl নেয় কলারের কাছ থেকে, কোনোটাই হার্ডকোড করে না।
 - CUSTOM_PROVIDER_N_* ENV-র পুরো চুক্তি (.env.example-এর ১২০ লাইনের পরে কী আছে) এই ধাপে পড়া হয়নি।

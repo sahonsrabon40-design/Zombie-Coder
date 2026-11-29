@@ -37,17 +37,17 @@ function ensureColumns(db) {
   }
 }
 
-function loadPersonas() {
+function loadPersonas(personasDir) {
   const out = new Map();
-  for (const file of fs.readdirSync(PERSONAS_DIR).filter((f) => f.endsWith(".json"))) {
-    const meta = JSON.parse(fs.readFileSync(path.join(PERSONAS_DIR, file), "utf8"));
+  for (const file of fs.readdirSync(personasDir).filter((f) => f.endsWith(".json"))) {
+    const meta = JSON.parse(fs.readFileSync(path.join(personasDir, file), "utf8"));
     if (!meta.id) fail("persona file without id: " + file);
     out.set(meta.id, meta);
   }
   return out;
 }
 
-function seedAgents(db, personas) {
+function seedAgents(db, personas, agentsDir) {
   const upsert = db.prepare(`
     INSERT INTO agents (id, name, role, model, expertise, persona, enabled, priority,
       domain, triggers, tools, forbidden, requires, provider, updated_at)
@@ -63,11 +63,11 @@ function seedAgents(db, personas) {
   const now = Date.now();
   let count = 0;
   const files = fs
-    .readdirSync(AGENTS_DIR)
+    .readdirSync(agentsDir)
     .filter((f) => f.endsWith(".js") && f !== "index.js")
     .sort();
   for (const file of files) {
-    const agent = require(path.join(AGENTS_DIR, file));
+    const agent = require(path.join(agentsDir, file));
     if (!agent.id) fail("agent file without id: " + file);
     const meta = personas.get(agent.id);
     if (!meta) fail("no domain metadata for agent: " + agent.id);
@@ -94,9 +94,9 @@ function seedAgents(db, personas) {
   return count;
 }
 
-function seedRules(db) {
-  const rules = JSON.parse(fs.readFileSync(ETHICS_PATH, "utf8")).rules;
-  if (!Array.isArray(rules) || rules.length === 0) fail("no ethics rules in: " + ETHICS_PATH);
+function seedRules(db, ethicsPath) {
+  const rules = JSON.parse(fs.readFileSync(ethicsPath, "utf8")).rules;
+  if (!Array.isArray(rules) || rules.length === 0) fail("no ethics rules in: " + ethicsPath);
   const upsert = db.prepare(`
     INSERT INTO ethics_rules (id, text, scope, updated_at) VALUES (?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET text = excluded.text, scope = excluded.scope,
@@ -110,28 +110,44 @@ function seedRules(db) {
   return rules.length;
 }
 
+function seed({ db, schemaPath, agentsDir, personasDir, ethicsPath }) {
+  if (!db) fail("no db handle");
+  mustExist(agentsDir, "AGENTS_DIR");
+  mustExist(personasDir, "PERSONAS_DIR");
+  mustExist(ethicsPath, "ETHICS_PATH");
+  mustExist(schemaPath, "SCHEMA_PATH");
+  db.exec(fs.readFileSync(schemaPath, "utf8"));
+  ensureColumns(db);
+  const personas = loadPersonas(personasDir);
+  const agents = seedAgents(db, personas, agentsDir);
+  const rules = seedRules(db, ethicsPath);
+  return { agents, rules };
+}
+
 function main() {
-  mustExist(AGENTS_DIR, "AGENTS_DIR");
-  mustExist(PERSONAS_DIR, "PERSONAS_DIR");
-  mustExist(ETHICS_PATH, "ETHICS_PATH");
-  mustExist(SCHEMA_PATH, "SCHEMA_PATH");
   fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
   const db = new DatabaseSync(DB_PATH);
   try {
-    db.exec(fs.readFileSync(SCHEMA_PATH, "utf8"));
-    ensureColumns(db);
-    const personas = loadPersonas();
-    const agents = seedAgents(db, personas);
-    const rules = seedRules(db);
+    const { agents, rules } = seed({
+      db,
+      schemaPath: SCHEMA_PATH,
+      agentsDir: AGENTS_DIR,
+      personasDir: PERSONAS_DIR,
+      ethicsPath: ETHICS_PATH,
+    });
     console.log(JSON.stringify({ ok: true, db: DB_PATH, agents, rules }));
   } finally {
     db.close();
   }
 }
 
-try {
-  main();
-} catch (e) {
-  console.error(e.message);
-  process.exit(1);
+if (require.main === module) {
+  try {
+    main();
+  } catch (e) {
+    console.error(e.message);
+    process.exit(1);
+  }
 }
+
+module.exports = { seed };

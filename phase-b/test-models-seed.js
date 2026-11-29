@@ -76,6 +76,13 @@ assert.equal(
   1
 );
 
+const rDisabled = s.seedModels({
+  db,
+  providers: [{ id: "off", name: "Off", models: ["z"] , enabled: false }],
+});
+assert.equal(rDisabled.synced, 0);
+assert.equal(db.prepare("SELECT COUNT(*) c FROM models WHERE name='z'").get().c, 0);
+
 const r3 = s.seedModels({ db, providers: [] });
 assert.deepEqual(r3, { ok: false, reason: "no-models-in-env", synced: 0, staleDeleted: 0, pinnedKept: 0 });
 

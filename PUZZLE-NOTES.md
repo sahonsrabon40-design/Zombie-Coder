@@ -96,6 +96,12 @@
 - adminAuthorized, adminRouteAuthorized, mcpAuthFromHeaders, mcpAdminTokenOk — একটা auth helper-এ আনা যায় কিনা।
 - অবস্থা: নোট, যাচাই বাকি
 
+## টুকরো ২০ — বুটের ক্রম: সিড + মিরর + disabled তিন জায়গা
+- বুটে loadModelsFromDb + syncEnvModelsToDb + loadDisabledState + ensureModelsRegistry + ৩ এজেন্ট সিড — সব api.js-এর ভেতরে, ক্রমটাই বাগের উৎস (disabled মিররের পরে পড়ায় মুছে যেত)।
+- এক করতে হবে: একটাই `boot()` (phase-b/boot-wiring.js) — load → disabled → normalize → seed → mirror → db-লোড → free → agents।
+- `loadRuntimeConfig` + `loadUsageFromDb` শুধু পড়া — বুট ওয়্যারিংয়ে নেই, api.js-এই থাকবে।
+- অবস্থা: যাচাই হয়েছে (ফেজ B ধাপ ৪)
+
 ## অপটিমাইজেশনের নীতি
 1. একটা কাজ, একটা ফাংশন, একটা জায়গা।
 2. নাম দিয়ে ডুপ্লিকেট ধরা যায় না — আচরণ দিয়ে ধরতে হয় (ধাপ ১০-এ নামে মিল ০, তবু ডুপ্লিকেট আছে)।

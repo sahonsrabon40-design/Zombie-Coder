@@ -84,6 +84,7 @@ function seedModels({ db, providers }) {
   let synced = 0;
   for (const p of providers) {
     if (!p || !p.id) throw new Error("models-seed: provider without id");
+    if (p.enabled === false) continue;
     const models = Array.isArray(p.models) ? p.models : [];
     if (models.length === 0) continue;
     const priority = Number.isFinite(Number(p.priority)) ? Number(p.priority) : 99;

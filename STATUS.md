@@ -12,6 +12,7 @@
 - 2026-11-30: ধাপ ২ শেষ — STEP-02-BUILD-NETWORK.md। PORT-এর সত্য ৫০৫০ (lib/env.js), start.sh-এর ৩০০০ শুধু দেখানো ফলব্যাক। Caddy ৮০/৪৪৩, tls internal, admin edge-এ ৪০৪। UDS এক সকেটে MCP + OpenAI, প্রথম বাইটে প্রোটোকল ঠিক হয়। টেমপ্লেট দুইটা — ডুপ্লিকেট। UDS overhead মাপা হয়নি।
 - 2026-11-30: ধাপ ৩-৬ একসাথে শেষ — STEP-03/04/05/06। persona-তে provider নেই, security-hero-র কমেন্ট আর মডেল মেলে না, capability unknown ⇒ allow। মেমরি SQLite-তে, WAL, retention ১৪ দিন/৫০MB। DB-তে JSON array — ১NF ভাঙে, ইচ্ছে করেই। টুল: ৩৬ documented, ১৩১ live — ১০১/১৫৫ পুরনো। সিলেবাস একটাই, append-only, duplicate-safe, ১৬MB পর্যন্ত।
 - 2026-11-30: ধাপ ৭-৮ শেষ — STEP-07/08। কঠিন নিয়ম: হার্ডকোড নয়, অসংগতি নয়। OpenCode URL দুইটা (.env.example inference/openai/v1 বনাম defaults.js zen/v1), PORT/টেমপ্লেট/edge অসংগতি তালিকায়। P0 এখনো খোলা — ইন্টারনেটে খুলবে না।
+- 2026-11-30: ধাপ ৯ শেষ — STEP-09-API-DUPLICATES.md। api.js ১৯,০৫৪ লাইন, ৩১১ ফাংশন নাম, আসল ডুপ্লিকেট ৩টা: agentFn ৪ বার, publicOrigin ২ বার, walk ২ বার। h/content/url ডুপ্লিকেট নয়। localhost:3000 হার্ডকোড আছে, হিডেন চর ০টা। ফাইল সেভ না করে, কোড না চালিয়ে স্ক্যান করা।
 
 ## UNVERIFIED
 

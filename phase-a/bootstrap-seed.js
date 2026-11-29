@@ -1,3 +1,5 @@
+// Single seed: replaces api.js seedAgentsFromPersonas + ensureAgentsRegistry
+// + syncAgentPersonas + seedRegistryFromRemote. One database, one seed, no legacy.
 "use strict";
 const fs = require("fs");
 const path = require("path");

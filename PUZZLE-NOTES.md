@@ -28,13 +28,36 @@
 - চুপচাপ প্রথম মডেলে চলে যায় — ভাইয়ার নিয়মে নিষেধ। `""` ফেরত + caller-এ স্পষ্ট ব্যর্থতা।
 - অবস্থা: নোট (ধাপ ১২)
 
-## টুকরো ৬ — node:sqlite require ×৩ (api.js)
+## টুকরো ৬ — node:sqlite require ×৩, MODELS_DB.prepare ×৮৩ (api.js)
 - DB সরাসরি api.js-এও খোলা হয়, মডিউলেও। একটা DB accessor-এ নামানো যায় কিনা দেখতে হবে।
-- অবস্থা: নোট, যাচাই বাকি
+- অবস্থা: **যাচাই হয়েছে** (ধাপ ১৫) — ৮৩ জায়গায় ছড়ানো SQL, এক accessor দরকার।
 
 ## টুকরো ৭ — ৬২টা require, কোনটা মরা import?
 - api.js ৬২টা local মডিউল import করে। কোনটা আসলে ব্যবহার হয়, কোনটা নয় — যাচাই হয়নি।
-- অবস্থা: নোট, যাচাই বাকি
+- অবস্থা: **যাচাই হয়েছে** (ধাপ ১৪) — মরা সন্দেহ ৪টা (estimateTokens, expandEnv, getAgentById, listAgentIds), হালকা ব্যবহার ১৬টা।
+
+## টুকরো ১০ — admin গার্ড ব্লক ×১৮ (api.js)
+- `if (!adminRouteAuthorized(req)) { jsonResponse(401/403); return; }` — ১৮ বার একই ব্লক।
+- এক করতে হবে: `requireAdmin(req, res)`।
+- অবস্থা: যাচাই হয়েছে (ধাপ ১৩)
+
+## টুকরো ১১ — MCP text return ×৬৯, isError মাত্র ×২
+- `return { content: [{ type: "text", text: … }] }` — ৬৯ বার।
+- এক করতে হবে: `textResult(text)` + `errorResult(text)`; ভুলে isError দিতে হবে।
+- অবস্থা: যাচাই হয়েছে (ধাপ ১৫)
+
+## টুকরো ১২ — খালি catch {} ×৪৩
+- নীরবে গিলে ফেলা error — কোনো log নেই। প্রতিটায় কারণ লিখতে হবে।
+- অবস্থা: যাচাই হয়েছে (ধাপ ১৩)
+
+## টুকরো ১৩ — jsonResponse ×৯২, log ব্লক ×৮
+- `jsonResponse(res, N, {` ৯২ বার — `jsonError(res, code, msg)` helper। log-এর method/url/status/elapsed ব্লক ৮ বার — `requestLog` helper।
+- অবস্থা: যাচাই হয়েছে (ধাপ ১৩)
+
+## টুকরো ১৪ — ছোট normalize প্যাটার্ন
+- `String(… || "")` ×৮৬, `Array.isArray(` ×৫১, `.slice(0, …)` ×১০৬, `JSON.parse` ×৬১ / `stringify` ×৮৭।
+- একটা `safeStr` / `safeArr` helper-এ আনা যায় কিনা — এখনো ঠিক হয়নি, শুধু নোট।
+- অবস্থা: নোট
 
 ## টুকরো ৮ — URL বানানো তিন জায়গায়
 - publicOrigin (api.js), bridgeBase + resolveBaseUrl (provider/defaults.js) — একটা URL builder-এ আনা যায় কিনা।

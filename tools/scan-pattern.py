@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""scan-pattern.py — ফাইলে regex প্যাটার্ন খুঁজে লাইন দেখায়।
+"""scan-pattern.py — finds regex patterns in a file and shows the lines.
 
-ব্যবহার: github ... get_file_contents ... | python3 scan-pattern.py 'PATTERN'
-stdin-এ get_file_contents-এর JSON। ফাইল সেভ হয় না, কোড চালানো হয় না।
+Usage: github ... get_file_contents ... | python3 scan-pattern.py 'PATTERN'
+stdin: get_file_contents JSON. No file is saved, no code is run.
 """
 import json
 import re

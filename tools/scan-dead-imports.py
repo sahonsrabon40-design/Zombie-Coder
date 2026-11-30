@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-scan-dead-imports.py — মরা import খোঁজে: require করা হয়েছে, ব্যবহার হয়নি।
+scan-dead-imports.py — finds dead imports: required but never used.
 
-- stdin-এ get_file_contents-এর JSON (api.js-এর টেক্সট)।
-- `const NAME = require('...')` আর `const { a, b } = require('...')` ধরে,
-  প্রতিটা নাম পুরো ফাইলে কতবার আছে গোনে (word boundary)।
-- ১ বার মানে শুধু require লাইনেই আছে — মরা import (সন্দেহ, হাতে যাচাই দরকার)।
-- ফাইল সেভ করে না, JS কোড চালায় না।
-- ব্যবহার: github call-read-tool ... | python3 scan-dead-imports.py
+- stdin: get_file_contents JSON (api.js text).
+- Catches `const NAME = require('...')` and `const { a, b } = require('...')`,
+  counts how many times each name appears in the whole file (word boundary).
+- 1 time means it appears only on the require line — dead import (suspect, needs hand verification).
+- Saves no file, runs no JS code.
+- Usage: github call-read-tool ... | python3 scan-dead-imports.py
 """
 import json
 import re

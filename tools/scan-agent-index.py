@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""scan-agent-index.py — agent/index.js থেকে DB/SQL প্যাটার্ন বের করে।
+"""scan-agent-index.py — extracts DB/SQL patterns from agent/index.js.
 
-stdin-এ get_file_contents-এর JSON। ফাইল সেভ হয় না, কোড চালানো হয় না।
+stdin: get_file_contents JSON. No file is saved, no code is run.
 """
 import json
 import re

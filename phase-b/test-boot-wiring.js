@@ -27,7 +27,7 @@ for (const a of agents) {
     JSON.stringify({
       id: a.id, name: a.name, role: a.role, domain: a.role,
       triggers: [], tools: [], forbidden: [], requires: [],
-      modelId: a.model, provider: null, priority: a.priority,
+      modelId: a.id + "-model", modelReal: a.model, provider: null, priority: a.priority,
     })
   );
 }
@@ -88,6 +88,7 @@ assert.equal(c1.base_url, "https://custom.example/v1");
 assert.equal(c1.name, "Custom One");
 assert.equal(c1.models, "x");
 assert.equal(db.prepare("SELECT COUNT(*) c FROM agents").get().c, 2);
+assert.equal(db.prepare("SELECT alias FROM agents WHERE id='agent-a'").get().alias, "agent-a-model");
 assert.equal(db.prepare("SELECT COUNT(*) c FROM ethics_rules").get().c, 6);
 db.close();
 

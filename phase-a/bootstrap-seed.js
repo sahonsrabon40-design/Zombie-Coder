@@ -4,6 +4,7 @@
 const fs = require("fs");
 const path = require("path");
 const { DatabaseSync } = require("node:sqlite");
+const { assertUniqueAliases } = require("../phase-b/model-mask.js");
 
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, "..", "data", "models.db");
 const AGENTS_DIR = process.env.AGENTS_DIR || path.join(__dirname, "..", "agent");
@@ -18,6 +19,7 @@ const NEW_COLUMNS = {
   forbidden: "TEXT NOT NULL DEFAULT '[]'",
   requires: "TEXT NOT NULL DEFAULT '[]'",
   provider: "TEXT",
+  alias: "TEXT",
 };
 
 function fail(message) {
@@ -49,11 +51,12 @@ function loadPersonas(personasDir) {
 
 function seedAgents(db, personas, agentsDir) {
   const upsert = db.prepare(`
-    INSERT INTO agents (id, name, role, model, expertise, persona, enabled, priority,
+    INSERT INTO agents (id, name, role, model, alias, expertise, persona, enabled, priority,
       domain, triggers, tools, forbidden, requires, provider, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       name = excluded.name, role = excluded.role, model = excluded.model,
+      alias = excluded.alias,
       expertise = excluded.expertise, persona = excluded.persona,
       priority = excluded.priority, domain = excluded.domain,
       triggers = excluded.triggers, tools = excluded.tools,
@@ -71,13 +74,15 @@ function seedAgents(db, personas, agentsDir) {
     if (!agent.id) fail("agent file without id: " + file);
     const meta = personas.get(agent.id);
     if (!meta) fail("no domain metadata for agent: " + agent.id);
-    if (meta.modelId !== agent.model) fail("model mismatch for agent: " + agent.id);
+    if (!meta.modelId) fail("no alias for agent: " + agent.id);
+    if (meta.modelReal !== agent.model) fail("model mismatch for agent: " + agent.id);
     if (!agent.persona) fail("no persona text for agent: " + agent.id);
     upsert.run(
       agent.id,
       agent.name || agent.id,
       agent.role || "general",
       agent.model,
+      meta.modelId,
       agent.expertise || "",
       agent.persona,
       agent.priority ?? 99,
@@ -119,6 +124,7 @@ function seed({ db, schemaPath, agentsDir, personasDir, ethicsPath }) {
   db.exec(fs.readFileSync(schemaPath, "utf8"));
   ensureColumns(db);
   const personas = loadPersonas(personasDir);
+  assertUniqueAliases([...personas.values()]);
   const agents = seedAgents(db, personas, agentsDir);
   const rules = seedRules(db, ethicsPath);
   return { agents, rules };

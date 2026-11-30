@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-scan-shapes.py — MCP রিটার্ন শেপ, auth কল সাইট, DB অ্যাক্সেস গোনে।
+scan-shapes.py — counts MCP return shapes, auth call sites, DB access.
 
-- stdin-এ get_file_contents-এর JSON (api.js-এর টেক্সট)।
-- ফাইল সেভ করে না, JS কোড চালায় না।
-- ব্যবহার: github call-read-tool ... | python3 scan-shapes.py
+- stdin: get_file_contents JSON (api.js text).
+- Saves no file, runs no JS code.
+- Usage: github call-read-tool ... | python3 scan-shapes.py
 """
 import json
 import re

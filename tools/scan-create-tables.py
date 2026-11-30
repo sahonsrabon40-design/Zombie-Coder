@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""scan-create-tables.py — একটা ফাইল থেকে সব CREATE TABLE বের করে।
+"""scan-create-tables.py — extracts all CREATE TABLE statements from a file.
 
-stdin-এ get_file_contents-এর JSON। ফাইল সেভ হয় না, কোড চালানো হয় না।
+stdin: get_file_contents JSON. No file is saved, no code is run.
 """
 import json
 import re

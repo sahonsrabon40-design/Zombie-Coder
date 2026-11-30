@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-find-duplicates.py — api.js-র ডুপ্লিকেট খোঁজা
+find-duplicates.py — finds duplicates in api.js
 
-নিয়ম:
-- শুধু টেক্সট পড়ে। zombiebd-র কোনো JS কোড চালায় না, import করে না, exec করে না।
-- ব্যবহার: python3 find-duplicates.py --root /path/to/zombiebd --out report.md
-- আউটপুট: ডুপ্লিকেট ফাংশন, api.js বনাম modules/, orphan মডিউল।
-- ফলাফল UNVERIFIED থাকবে, যতক্ষণ না ফাংশন টেস্ট + UX টেস্ট করে দেখা হয়।
+Rules:
+- Reads text only. Runs, imports, or execs no zombiebd JS code.
+- Usage: python3 find-duplicates.py --root /path/to/zombiebd --out report.md
+- Output: duplicate functions, api.js vs modules/, orphan modules.
+- Results stay UNVERIFIED until function tests + UX tests confirm them.
 
-ভাইয়ার নিয়ম: একবারে একটা ফিচার, ফাংশন + UX — দুটো টেস্টই লাগবে।
+Rule: one feature at a time, function + UX — both tests required.
 """
 import argparse
 import json
@@ -42,17 +42,17 @@ def find_functions(text):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--root", required=True, help="zombiebd checkout-এর পাথ (শুধু পড়া হবে)")
+    ap.add_argument("--root", required=True, help="path to the zombiebd checkout (read only)")
     ap.add_argument("--out", default="duplicate-report.md")
     ap.add_argument("--json-out", default="duplicate-report.json")
     args = ap.parse_args()
 
     root = Path(args.root)
     if not root.is_dir():
-        print(f"root নেই: {root}", file=sys.stderr)
+        print(f"root missing: {root}", file=sys.stderr)
         return 2
 
-    # শুধু .js টেক্সট ফাইল পড়া — কোনো কোড চালানো নয়
+    # Read .js text files only — no code is run
     files = sorted(p for p in root.rglob("*.js") if ".git" not in p.parts)
     by_name = defaultdict(list)  # name -> [(file, line)]
     per_file = {}
@@ -61,7 +61,7 @@ def main():
         try:
             text = f.read_text(encoding="utf-8", errors="strict")
         except Exception as e:
-            print(f"পড়া যায়নি (বাদ): {f.relative_to(root)} — {e}", file=sys.stderr)
+            print(f"unreadable (skipped): {f.relative_to(root)} — {e}", file=sys.stderr)
             continue
         funcs = find_functions(text)
         per_file[str(f.relative_to(root))] = sorted(funcs)
@@ -80,7 +80,7 @@ def main():
 
     api_vs_module = sorted(n for n in api_funcs if n in module_funcs)
 
-    # orphan module check: modules/*.js যা api.js / start.js-এ import হয় না (টেক্সট খোঁজা)
+    # orphan module check: modules/*.js not imported by api.js / start.js (text search)
     try:
         api_text = (root / "api.js").read_text(encoding="utf-8")
         start_text = (root / "start.js").read_text(encoding="utf-8")
@@ -95,22 +95,22 @@ def main():
                 orphans.append(fp)
 
     report = []
-    report.append("# Duplicate report — টেক্সট বিশ্লেষণ, কোড চালানো হয়নি\n")
-    report.append(f"- root: {root}\n- js ফাইল: {len(per_file)}\n- মোট ফাংশন নাম: {len(by_name)}\n")
-    report.append(f"- ডুপ্লিকেট নাম: {len(duplicates)}\n- api.js-এ আছে + মডিউলেও আছে: {len(api_vs_module)}\n- orphan modules (api.js/start.js-এ নাম নেই): {len(orphans)}\n")
-    report.append("\n## ডুপ্লিকেট (নাম একাধিক জায়গায়)\n")
+    report.append("# Duplicate report — text analysis, no code run\n")
+    report.append(f"- root: {root}\n- js files: {len(per_file)}\n- total function names: {len(by_name)}\n")
+    report.append(f"- duplicate names: {len(duplicates)}\n- in api.js + also in a module: {len(api_vs_module)}\n- orphan modules (name not in api.js/start.js): {len(orphans)}\n")
+    report.append("\n## Duplicates (name in more than one place)\n")
     for name, locs in list(duplicates.items())[:200]:
         loc = ", ".join(f"{f}:{ln}" for f, ln in locs)
         report.append(f"- `{name}` — {loc}")
     if len(duplicates) > 200:
-        report.append(f"\n- ...আরও {len(duplicates)-200}টা, JSON দেখো\n")
-    report.append("\n## api.js বনাম মডিউল (import করার প্রার্থী)\n")
+        report.append(f"\n- ...and {len(duplicates)-200} more, see JSON\n")
+    report.append("\n## api.js vs modules (import candidates)\n")
     for n in api_vs_module:
         report.append(f"- `{n}` — api.js + {', '.join(module_funcs[n])}")
     report.append("\n## Orphan modules\n")
     for fp in orphans:
         report.append(f"- {fp}")
-    report.append("\n## সীমা\n- এটা শুধু নামের মিল — একই নাম মানেই একই কাজ নয়। মুছার আগে আচরণ দেখতে হবে।\n- ফাংশন টেস্ট + UX টেস্ট ছাড়া “ডুপ্লিকেট” বলা যাবে না, শুধু “সন্দেহ” বলা যাবে।\n")
+    report.append("\n## Limits\n- This is name matching only — same name does not mean same behavior. Check behavior before deleting.\n- Without function tests + UX tests, do not call it a 'duplicate', only a 'suspect'.\n")
 
     Path(args.out).write_text("\n".join(report), encoding="utf-8")
     Path(args.json_out).write_text(
@@ -121,8 +121,8 @@ def main():
         ),
         encoding="utf-8",
     )
-    print(f"ফাইল: {len(per_file)}, ডুপ্লিকেট নাম: {len(duplicates)}, api-vs-module: {len(api_vs_module)}, orphan: {len(orphans)}")
-    print(f"রিপোর্ট: {args.out}, {args.json_out}")
+    print(f"files: {len(per_file)}, duplicate names: {len(duplicates)}, api-vs-module: {len(api_vs_module)}, orphan: {len(orphans)}")
+    print(f"report: {args.out}, {args.json_out}")
     return 0
 
 

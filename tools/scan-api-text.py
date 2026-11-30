@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-scan-api-text.py — GitHub read tool-এর আউটপুট থেকে শুধু পরিসংখ্যান বের করে।
+scan-api-text.py — extracts only statistics from GitHub read tool output.
 
-- stdin-এ get_file_contents-এর JSON আসে, তার ভেতরের text ফিল্ডটাই পড়ে।
-- api.js ফাইল কোথাও সেভ করে না, JS কোড চালায় না, import করে না।
-- আউটপুট: লাইন সংখ্যা, ফাংশন নামের ডুপ্লিকেট, hardcoded URL/মডেল, multiAgent উল্লেখ।
-- ব্যবহার: github call-read-tool ... | python3 scan-api-text.py
+- stdin: get_file_contents JSON; only its text field is read.
+- api.js file is never saved anywhere; no JS code is run or imported.
+- Output: line count, duplicate function names, hardcoded URLs/models, multiAgent mentions.
+- Usage: github call-read-tool ... | python3 scan-api-text.py
 """
 import json
 import re

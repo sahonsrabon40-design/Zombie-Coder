@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-extract-fn-names.py — GitHub read tool-এর আউটপুট থেকে ফাংশন নাম বের করে।
+extract-fn-names.py — extracts function names from GitHub read tool output.
 
-- stdin-এ get_file_contents-এর JSON, stdout-এ এক লাইনে একটা নাম।
-- ফাইল কোথাও সেভ করে না, JS কোড চালায় না।
-- stderr-এ: লাইন সংখ্যা + পোর্ট-লিটারেল গোনা (যেমন :3000, :5050)।
-- ব্যবহার: github call-read-tool ... | python3 extract-fn-names.py > names.txt
+- stdin: get_file_contents JSON; stdout: one name per line.
+- Saves no file anywhere, runs no JS code.
+- stderr: line count + port-literal counts (e.g. :3000, :5050).
+- Usage: github call-read-tool ... | python3 extract-fn-names.py > names.txt
 """
 import json
 import re

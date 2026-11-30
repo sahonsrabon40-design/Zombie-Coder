@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """
-check-hidden-chars.py — নিজের পরিস্থিতি ঠিক রাখার চেক, সবার আগে।
+check-hidden-chars.py — check our own situation first, before anything else.
 
-কী ধরে:
+What it catches:
 - zero-width: U+200B, U+200C, U+200D, U+FEFF, U+2060
-- bidi override: U+202A-202E, U+2066-2069 — চোখে দেখা যায় না, লেখার দিক বদলে দেয়
-- non-character / control: U+00AD, U+061C, U+180E, C0/C1 control (tab/newline/CR ছাড়া)
+- bidi override: U+202A-202E, U+2066-2069 — invisible, changes text direction
+- non-character / control: U+00AD, U+061C, U+180E, C0/C1 control (except tab/newline/CR)
 - invisible variation selectors: U+FE00-FE0F
-- homoglyph সন্দেহ: Cyrillic/Greek অক্ষর যেগুলো লাতিনের মতো দেখায় (а, е, о, р, с...)
+- homoglyph suspects: Cyrillic/Greek letters that look like Latin (а, е, о, р, с...)
 
-নিয়ম: শুধু টেক্সট পড়ে, কোনো কোড চালায় না, কিছু বদলায় না।
-ব্যবহার: python3 check-hidden-chars.py --root <dir> --out report.md
+Rule: reads text only, runs no code, changes nothing.
+Usage: python3 check-hidden-chars.py --root <dir> --out report.md
 """
 import argparse
 import pathlib
@@ -24,7 +24,7 @@ CHECKS = {
     "variation-selector": {chr(c) for c in range(0xFE00, 0xFE10)},
 }
 HOMOGLYPHS = {
-    "а": "Cyrillic a (লাতিন a-র মতো)", "е": "Cyrillic e", "о": "Cyrillic o",
+    "а": "Cyrillic a (looks like Latin a)", "е": "Cyrillic e", "о": "Cyrillic o",
     "р": "Cyrillic p", "с": "Cyrillic c", "х": "Cyrillic x", "у": "Cyrillic y",
     "Α": "Greek A", "Β": "Greek B", "Ε": "Greek E", "Η": "Greek H",
     "Ι": "Greek I", "Κ": "Greek K", "Μ": "Greek M", "Ν": "Greek N",
@@ -62,25 +62,31 @@ def main():
     ap.add_argument("--out", default="hidden-chars-report.md")
     args = ap.parse_args()
     root = pathlib.Path(args.root)
-    files = sorted(p for p in root.rglob("*") if p.is_file() and ".git" not in p.parts)
+    out_path = pathlib.Path(args.out).resolve()
+    files = sorted(
+        p for p in root.rglob("*")
+        if p.is_file() and ".git" not in p.parts
+        and "__pycache__" not in p.parts and p.suffix != ".pyc"
+        and p.resolve() != out_path
+    )
     total = 0
-    lines = ["# Hidden-chars report — টেক্সট পড়ে, কোড চালানো হয়নি\n"]
+    lines = ["# Hidden-chars report — text read only, no code run\n"]
     for f in files:
         found = scan_file(f)
         if found:
             total += len(found)
             lines.append(f"\n## {f.relative_to(root)}\n")
             for kind, line, detail in found[:50]:
-                lines.append(f"- {kind} — লাইন {line} — {detail}")
+                lines.append(f"- {kind} — line {line} — {detail}")
             if len(found) > 50:
-                lines.append(f"- ...আরও {len(found)-50}টা\n")
-    lines.append(f"\n## ফল\n- ফাইল: {len(files)}\n- সন্দেহ: {total}\n")
+                lines.append(f"- ...and {len(found)-50} more\n")
+    lines.append(f"\n## Result\n- files: {len(files)}\n- suspects: {total}\n")
     if total == 0:
-        lines.append("- হিডেন চর / ওয়াটারমার্ক কিছু পাওয়া যায়নি — এই চেকে।\n")
+        lines.append("- No hidden chars / watermark found — in this check.\n")
     else:
-        lines.append("- উপরের প্রতিটা লাইন নিজে দেখে সিদ্ধান্ত নেবে — অটো মুছবে না।\n")
+        lines.append("- Decide each line above by reading it yourself — do not auto-delete.\n")
     pathlib.Path(args.out).write_text("\n".join(lines), encoding="utf-8")
-    print(f"ফাইল: {len(files)}, সন্দেহ: {total}, রিপোর্ট: {args.out}")
+    print(f"files: {len(files)}, suspects: {total}, report: {args.out}")
     return 0 if total == 0 else 1
 
 

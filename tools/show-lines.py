@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""show-lines.py — ফাইলের নির্দিষ্ট লাইন রেঞ্জ দেখায়।
+"""show-lines.py — shows a specific line range of a file.
 
-ব্যবহার: github ... get_file_contents ... | python3 show-lines.py START END
-stdin-এ get_file_contents-এর JSON। ফাইল সেভ হয় না, কোড চালানো হয় না।
+Usage: github ... get_file_contents ... | python3 show-lines.py START END
+stdin: get_file_contents JSON. No file is saved, no code is run.
 """
 import json
 import sys

@@ -11,6 +11,7 @@
 - `phase-a/ethics.js` — শেয়ার মডিউল (Node বিল্ট-ইন শুধু, কোনো গ্লোবাল ডিপেন্ডেন্সি নয়)। `load()` একবার নিয়ম পড়ে, `rulesFor(agent)` শেয়ার + নিজের নিয়ম দেয়, `checkClaim()` প্রমাণ ছাড়া দাবি আটকায়, `checkTool()` allowlist-এর বাইরে টুল আটকায়, `checkSecrets()` গোপন জিনিস আটকায়।
 - `phase-a/ethics-rules.json` — ৬টি শেয়ার নিয়ম, ৭৫৯ বাইট।
 - `phase-a/personas/*.json` — ৯টা পার্সোনা, ডোমেইন মেটাডাটা সহ: `id, name, role, domain, triggers[], tools[], forbidden[], requires[], modelId, provider, priority`।
+- **সংশোধন (ফেজ B ধাপ ৫-এ — মাস্কিং):** `modelId` এখন **alias** (এজেন্ট যা দেখে — যেমন `code-arch`), আসল মডেল নাম আর `modelId`-তে নেই। আসল নাম এখন `modelReal` ফিল্ডে (সার্ভার-সাইড)। সিড যাচাই করে `modelReal === agent.model`। alias টেবিল ফেজ B ধাপ ৫-এর ডকে।
 - `phase-a/CONTEXT-BUDGET.md` — বাজেট লেজার (বাইট মাপা, টোকেন আনুমানিক)।
 
 ## ৩ — ডোমেইন মেটাডাটা কীভাবে ভরা হলো

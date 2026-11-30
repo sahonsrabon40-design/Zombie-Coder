@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-compare-fns.py — একটা মডিউল ফাইলের ফাংশন নাম api.js-এর নামের সাথে মেলায়।
+compare-fns.py — matches a module file's function names against api.js names.
 
-- stdin-এ get_file_contents-এর JSON, /tmp/api-fns.txt-এ api.js-এর নামের তালিকা।
-- আউটপুট: মডিউলের নাম কয়টা, api.js-এর সাথে মিল কয়টা, মিলের নামগুলো।
-- ফাইল সেভ করে না, JS কোড চালায় না।
-- ব্যবহার: github call-read-tool ... | python3 compare-fns.py <path>
+- stdin: get_file_contents JSON; /tmp/api-fns.txt: api.js name list.
+- Output: how many module names, how many match api.js, the matching names.
+- Saves no file, runs no JS code.
+- Usage: github call-read-tool ... | python3 compare-fns.py <path>
 """
 import json
 import re

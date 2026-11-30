@@ -29,6 +29,10 @@ api.js-এ ইতিমধ্যে “PHASE A” সিড আছে — `seedA
 - `syncAgentPersonas` ফাংশনটি কোথায় সংজ্ঞায়িত (agentsModule-এর ভেতরে কোন ফাইলে) — এই ধাপে দেখা হয়নি; মুছে ফেলার সময় খুঁজে বের করতে হবে।
 - রিমোট রেজিস্ট্রি (REGISTRY_REMOTE_URL) আসলে কী করে — লাইভ ছাড়া যাচাই হয়নি।
 
+## ৭ — সংশোধন (ফেজ B ধাপ ৫-এ — মাস্কিং)
+
+সিড যাচাই এখন `meta.modelReal === agent.model` (আগে `modelId` ছিল আসল নাম)। `modelId` এখন alias — সিড `assertUniqueAliases` দিয়ে ডুপ্লিকেট alias-এ ব্যর্থ হয়, আর agents টেবিলে `alias` কলামে লেখে (db-schema.sql + ensureColumns-এ যোগ)।
+
 ## ৬ — সংশোধন (ফেজ B ধাপ ৪-এ)
 
 আগে `bootstrap-seed.js` শুধু CLI স্ক্রিপ্ট ছিল — require করলেই `main()` চলত, বুট থেকে ডাকা যেত না। এখন `seed({db, schemaPath, agentsDir, personasDir, ethicsPath})` এক্সপোর্ট করে — খোলা db হ্যান্ডেল নেয়, নিজে খোলে না, বন্ধও করে না। CLI আচরণ একই (`require.main === module` গার্ড; `node bootstrap-seed.js` চালিয়ে `{"ok": true, agents: 2, rules: 6}` — রিগ্রেশন টেস্টে প্রমাণ)। বুট ওয়্যারিং (`phase-b/boot-wiring.js`) এই `seed()`-কেই ডাকে।

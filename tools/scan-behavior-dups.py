@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-scan-behavior-dups.py — আচরণের ডুপ্লিকেট খোঁজে: একই কাজ ভিন্ন নামে।
+scan-behavior-dups.py — finds behavior duplicates: same work under different names.
 
-- stdin-এ get_file_contents-এর JSON (api.js-এর টেক্সট)।
-- লাইন normalize করে (string literal -> S, সংখ্যা -> N, space চাপিয়ে) —
-  তারপর ৩ লাইনের উইন্ডো যেগুলো ৩+ বার আসে, সেগুলো রিপোর্ট করে।
-- ফাইল সেভ করে না, JS কোড চালায় না।
-- ব্যবহার: github call-read-tool ... | python3 scan-behavior-dups.py
+- stdin: get_file_contents JSON (api.js text).
+- Lines are normalized (string literal -> S, number -> N, spaces collapsed) —
+  then 3-line windows that appear 3+ times are reported.
+- Saves no file, runs no JS code.
+- Usage: github call-read-tool ... | python3 scan-behavior-dups.py
 """
 import json
 import re

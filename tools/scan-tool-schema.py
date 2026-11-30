@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""scan-tool-schema.py — api.js থেকে টুল স্কিমার আকার মাপে (টেক্সট-অনলি)।
+"""scan-tool-schema.py — measures tool schema size from api.js (text-only).
 
-stdin-এ get_file_contents-এর JSON। আউটপুট: description লিটারেলের সংখ্যা ও মোট বাইট,
-inputSchema-র সংখ্যা। api.js সেভ হয় না, কোড চালানো হয় না।
+stdin: get_file_contents JSON. Output: description literal count and total bytes,
+inputSchema count. api.js is not saved, no code is run.
 """
 import json
 import re

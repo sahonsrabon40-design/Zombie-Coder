@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-extract-ethics.py — একটা agent/module ফাইল থেকে এথিক্স-সংক্রান্ত অংশ বের করে।
+extract-ethics.py — extracts ethics-related parts from an agent/module file.
 
-- stdin-এ get_file_contents-এর JSON, argv[1]-এ ফাইলের পাথ।
-- আউটপুট: লাইন সংখ্যা, model/provider ফিল্ড, exports, এথিক্স কিওয়ার্ডের লাইন,
-  system prompt-এর শুরুর অংশ।
-- ফাইল সেভ করে না, JS কোড চালায় না। হার্ডকোড নাম নয় — ID/পাথ দিয়ে ডাকা হয়।
-- ব্যবহার: github call-read-tool ... | python3 extract-ethics.py <path>
+- stdin: get_file_contents JSON; argv[1]: file path.
+- Output: line count, model/provider fields, exports, ethics keyword lines,
+  start of the system prompt.
+- Saves no file, runs no JS code. No hardcoded names — called by ID/path.
+- Usage: github call-read-tool ... | python3 extract-ethics.py <path>
 """
 import json
 import re

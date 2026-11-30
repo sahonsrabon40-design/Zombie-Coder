@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS agents (
   name TEXT NOT NULL,
   role TEXT,
   model TEXT,
+  alias TEXT,
   expertise TEXT,
   persona TEXT NOT NULL,
   enabled INTEGER DEFAULT 1,

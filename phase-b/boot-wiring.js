@@ -80,7 +80,7 @@ function normalizePriorities(db, providers) {
   return { count: entries.length, changed };
 }
 
-function freeModels(providers) {
+function servedModels(providers) {
   return providers
     .filter((p) => p.enabled !== false && Array.isArray(p.models) && p.models.length > 0)
     .flatMap((p) =>
@@ -101,7 +101,7 @@ function boot({ db, providers, agents }) {
   const seeded = seedModels({ db, providers });
   const mirrored = syncProviders({ db, providers });
   const dbProviders = loadDbProviders({ db });
-  const free = freeModels(providers);
+  const served = servedModels(providers);
   let agentSeed = { agents: 0, rules: 0 };
   if (agents) {
     agentSeed = seedAgents({
@@ -124,10 +124,10 @@ function boot({ db, providers, agents }) {
     staleProvidersDeleted: mirrored.staleDeleted,
     dbProvidersLoaded: dbProviders.length,
     prioritiesNormalized: normalized.changed,
-    freeModels: free,
+    servedModels: served,
     agentsSeeded: agentSeed.agents,
     rulesSeeded: agentSeed.rules,
   };
 }
 
-module.exports = { loadModels, loadDisabledState, normalizePriorities, freeModels, boot };
+module.exports = { loadModels, loadDisabledState, normalizePriorities, servedModels, boot };

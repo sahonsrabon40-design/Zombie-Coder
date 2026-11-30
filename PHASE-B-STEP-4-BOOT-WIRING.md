@@ -30,7 +30,7 @@
 5. **`seedModels({db, providers})`** — ENV → models upsert; বন্ধ প্রোভাইডার বাদ (ফিক্স ২ দেখো)।
 6. **`syncProviders({db, providers})`** — providers মিরর।
 7. **`loadDbProviders({db})`** — source='db' রো caller-কে ফেরত (মেমোরিতে merge caller-এর কাজ)।
-8. **`freeModels(providers)` + এজেন্ট সিড** — মডেল আগে, এজেন্ট পরে।
+8. **`servedModels(providers)` + এজেন্ট সিড** — মডেল আগে, এজেন্ট পরে।
 
 যেকোনো ধাপ throw করলে বুট সরাসরি ব্যর্থ হয় — WARN দিয়ে এগিয়ে যাওয়া নয়।
 
@@ -44,9 +44,9 @@
 | মডেল on/off | `models.enabled` (upsert ছোঁয় না — মাইগ্রেশন কমেন্ট ১৩১২) |
 | priority | normalize করা ১..N |
 | এজেন্ট + এথিক্স | এজেন্ট ফাইল + persona JSON + ethics-rules.json |
-| FREE_MODELS | লাইভ রেজিস্ট্রি — **config ঢোকানোর ক্রমে, priority ক্রমে নয়** (২৮৮৫–২৮৯০) |
+| servedModels (api.js-এ এর নাম FREE_MODELS) | লাইভ রেজিস্ট্রি — **config ঢোকানোর ক্রমে, priority ক্রমে নয়** (২৮৮৫–২৮৯০) |
 
-FREE_MODELS-এর ক্রমের কারণেই `loadModelsFromDb`-এর কমেন্ট (১৬৬২–১৬৬৩) বলে insertion order FREE_MODELS[0]-কে স্থির রাখে। priority দিয়ে সাজানো তালিকা চাইলে `liveModelCandidates()` (২৮৯৮) — দুটো আলাদা জিনিস, গুলিয়ে ফেললে চলবে না।
+servedModels-এর ক্রমের কারণেই `loadModelsFromDb`-এর কমেন্ট (১৬৬২–১৬৬৩) বলে insertion order প্রথম মডেলটাকে স্থির রাখে (api.js-এ এর নাম FREE_MODELS[0])। priority দিয়ে সাজানো তালিকা চাইলে `liveModelCandidates()` (২৮৯৮) — দুটো আলাদা জিনিস, গুলিয়ে ফেললে চলবে না।
 
 ## ফিক্স ১ — বন্ধ অবস্থা মিররে মুছে যেত (ক্রমের বাগ)
 
@@ -68,7 +68,7 @@ FREE_MODELS-এর ক্রমের কারণেই `loadModelsFromDb`-এ�
 | DB ভাঙা (quick_check ≠ ok) | throw — সারানো হয় না |
 | DB read ব্যর্থ (loadModels) | throw — পুরনো WARN-এ এগিয়ে যাওয়া বাদ |
 | ENV-তে কোনো মডেল নেই | সিড ০ — বুট চলে, resolution পরে model-not-found দেয় |
-| সব প্রোভাইডার বন্ধ | বুট চলে, FREE_MODELS খালি |
+| সব প্রোভাইডার বন্ধ | বুট চলে, servedModels খালি |
 | সিড/মিরর/এজেন্ট ধাপে ভুল (নাম নেই, model mismatch) | throw + exit ১, বার্তাসহ |
 
 ## বুটের বাইরে যা রইল (boot-wiring.js-এ নেই)
@@ -86,7 +86,7 @@ FREE_MODELS-এর ক্রমের কারণেই `loadModelsFromDb`-এ�
 
 - বুট ব্লক ১৭৪৮৫–১৭৫১৪ → একটাই `boot({db, providers, agents})` ডাক।
 - মুছবে: `ensureModelsRegistry` (৪৫৮৯), `seedAgentsFromPersonas` (৪৪০৪), `ensureAgentsRegistry` (৪৫২৫), `seedRegistryFromRemote` (৪৪৪৮), `syncAgentPersonas` (সংজ্ঞার জায়গা UNVERIFIED)।
-- ভেতরে যাবে: `loadModelsFromDb` → `loadModels`, `syncEnvModelsToDb`-এর মডেল অংশ → `seedModels`, মিরর অংশ → `syncProviders`, `loadProvidersFromDb` → `loadDbProviders`, `normalizeProviderPriorities` → `normalizePriorities`, `refreshFreeModels` → `freeModels`।
+- ভেতরে যাবে: `loadModelsFromDb` → `loadModels`, `syncEnvModelsToDb`-এর মডেল অংশ → `seedModels`, মিরর অংশ → `syncProviders`, `loadProvidersFromDb` → `loadDbProviders`, `normalizeProviderPriorities` → `normalizePriorities`, `refreshFreeModels` (api.js) → `servedModels` (নাম বদল — নীতি দেখো)।
 - `providerKey` (১৭৪৬) থাকে — providerSecretStore লাগে, আলাদা ধাপ।
 
 ## টেস্ট (Node, in-memory DB)
@@ -96,11 +96,15 @@ FREE_MODELS-এর ক্রমের কারণেই `loadModelsFromDb`-এ�
 - modelsSeeded ২ (groq c + custom1 x); বন্ধ opencode-র a/b সিড হয়নি — ফিক্স ২-এর প্রমাণ।
 - opencode রো `enabled = 0` (মিরর বন্ধ অবস্থা বাঁচিয়েছে) — ফিক্স ১-এর প্রমাণ।
 - custom1-র চাবি/URL/নাম অপরিবর্তিত, models 'old' → 'x'।
-- freeModels `["c", "x"]`; priorities ৬,২,৫ → ১,২,৩ (৩টা বদলেছে)।
+- servedModels `["c", "x"]`; priorities ৬,২,৫ → ১,২,৩ (৩টা বদলেছে)।
 - agentsSeeded ২, rulesSeeded ৬; loadModels রাউন্ড-ট্রিপ ২ রো।
 - CLI রিগ্রেশন: `bootstrap-seed.js` একা চালিয়ে `{"ok": true, agents: 2, rules: 6}` — রিফ্যাক্টরে CLI ভাঙেনি।
 
 সব স্যুট একসাথে: boot-wiring + models-seed + provider-mirror + model-registry — সব PASS।
+
+## নাম বদল: FREE_MODELS → servedModels (ভাইয়ার নীতি, ২০২৬-১১-৩০)
+
+“ফ্রি” বলে ক্যাটাগরি নেই — এই তালিকা আসলে লাইভ ক্যাটালগ যা দেয়, তার সব মডেল। তাই আমাদের মডিউলে নাম `servedModels`। api.js-এ নাম বদলের সারফেস: ভেরিয়েবল `FREE_MODELS` (২৮৭৪), ফাংশন `refreshFreeModels` (২৮৮৫), ডাক ৮ জায়গায় (১৬৪৪, ১৬৯৬, ২৩৩৬, ২৪২৬, ২৫২৭, ২৫৮৬, ২৮২৬, ২৮৬৫), কমেন্টে FREE_MODELS[0] (১৬৬৩, ২৯২২), পরিসংখ্যানে `FREE_MODELS.length` (১২২৭৫)। একই নীতিতে “Local LLM Bridge” (৯৯৬–১০০১) শুধু একটা প্রোভাইডার — নামে Bridge, ক্যাটাগরিতে নয়। বিস্তারিত নীতি PLAN-V2-এর §১০-এ।
 
 ## bootstrap-seed.js রিফ্যাক্টর (ফেজ A ধাপ ৩-এর ফাইল)
 

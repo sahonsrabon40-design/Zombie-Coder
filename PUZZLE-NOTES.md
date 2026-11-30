@@ -98,9 +98,14 @@
 
 ## টুকরো ২০ — বুটের ক্রম: সিড + মিরর + disabled তিন জায়গা
 - বুটে loadModelsFromDb + syncEnvModelsToDb + loadDisabledState + ensureModelsRegistry + ৩ এজেন্ট সিড — সব api.js-এর ভেতরে, ক্রমটাই বাগের উৎস (disabled মিররের পরে পড়ায় মুছে যেত)।
-- এক করতে হবে: একটাই `boot()` (phase-b/boot-wiring.js) — load → disabled → normalize → seed → mirror → db-লোড → free → agents।
+- এক করতে হবে: একটাই `boot()` (phase-b/boot-wiring.js) — load → disabled → normalize → seed → mirror → db-লোড → servedModels → agents।
 - `loadRuntimeConfig` + `loadUsageFromDb` শুধু পড়া — বুট ওয়্যারিংয়ে নেই, api.js-এই থাকবে।
 - অবস্থা: যাচাই হয়েছে (ফেজ B ধাপ ৪)
+
+## টুকরো ২১ — FREE_MODELS + লোকাল/ফ্রি লেবেল
+- api.js-এ `FREE_MODELS` (২৮৭৪) + `refreshFreeModels` (২৮৮৫, ডাক ৮ জায়গায়) — “ফ্রি” বলে ক্যাটাগরি, আসলে লাইভ ক্যাটালগের সব মডেলের তালিকা। “Local LLM Bridge” (৯৯৬) — “লোকাল” বলে ক্যাটাগরি, আসলে একটা প্রোভাইডার।
+- এক করতে হবে: একটাই `servedModels` (phase-b/boot-wiring.js) — লাইভ ক্যাটালগ যা দেয়, তাই। প্রোভাইডারই প্রোভাইডার, মডেলই মডেল (PLAN-V2-এর নীতি §১০)।
+- অবস্থা: যাচাই হয়েছে (ফেজ B ধাপ ৪-এর পরের সংশোধন)
 
 ## অপটিমাইজেশনের নীতি
 1. একটা কাজ, একটা ফাংশন, একটা জায়গা।

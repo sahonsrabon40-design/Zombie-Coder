@@ -4,7 +4,7 @@
 - `syncModelsToDb()` (api.js ১৪৬২-১৫৭৩): ENV লিস্ট থেকে models টেবিলে upsert করে (provider, name, api_model, provider_name, type, priority, updated_at; ON CONFLICT(provider, name) DO UPDATE)। disabled প্রোভাইডার আর খালি লিস্ট বাদ যায়।
 - একই ফাংশনে **providers মিরর** (১৪৯৩-১৫৬৩): নতুন প্রোভাইডার INSERT (api_key খালি, source='env'); source='db' হলে শুধু models লিস্ট আপডেট (key/base URL কখনো ওভাররাইট নয়); source='env' হলে সব ফিল্ড আপডেট; .env থেকে চলে যাওয়া প্রোভাইডারের env রো মুছে যায়।
 - **stale cleanup** (১৫৬৬): `DELETE FROM models WHERE updated_at < ? AND COALESCE(pinned,0) = 0` — pinned=1 রো “remote-registry seeds” হিসেবে বেঁচে থাকে।
-- **ENV পার্সার:** `parseModelsEnv` (৮২৬): `name=>apiModel` পছন্দের, `name:apiModel` পুরনো; `parseCustomModelsEnv` (৮৭২): শুধু `=>` — কারণ লোকাল ট্যাগে কোলন থাকে (qwen2:0.5b), কোলনে ভাঙলে ভুল মাস্ক হয়।
+- **ENV পার্সার:** `parseModelsEnv` (৮২৬): `name=>apiModel` পছন্দের, `name:apiModel` পুরনো; `parseCustomModelsEnv` (৮৭২): শুধু `=>` — কারণ মডেল ট্যাগে কোলন থাকে (qwen2:0.5b), কোলনে ভাঙলে ভুল মাস্ক হয়।
 - `PROVIDER_CONFIG` (৮৯৭): বুটে ENV থেকে বানানো হয় — প্রতিটা প্রোভাইডারে name, baseUrl (resolveBaseUrl), key (placeholder `<...>`/`YOUR_`/`CHANGEME` হলে খালি — প্রোভাইডার বন্ধ), priority (unset → ৯৯৯), type, models।
 - ENV চুক্তি (.env.example): প্রতিটা প্রোভাইডারে `_BASE`, `_API_KEY`, `_PRIORITY`, `_MODELS`। যেমন OPENCODE_PRIORITY=6, GROQ_PRIORITY=2, GEMINI_PRIORITY=3। MODELS ফরম্যাট: `"name:apiModel,name2:apiModel2"`।
 - `syncEnvModelsToDb` (১৬০৪)-এর কমেন্ট (১৫৭৫-১৫৮০): “Env vars are the SINGLE SOURCE OF TRUTH” — .env বদলালে রিস্টার্ট ছাড়াই আবার সিঙ্ক করা যায়।

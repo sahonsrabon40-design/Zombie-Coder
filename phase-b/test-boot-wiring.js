@@ -70,7 +70,7 @@ assert.equal(r.providersUpdatedDb, 1);
 assert.equal(r.staleProvidersDeleted, 0);
 assert.equal(r.dbProvidersLoaded, 1);
 assert.equal(r.prioritiesNormalized, 3);
-assert.deepEqual(r.freeModels, ["c", "x"]);
+assert.deepEqual(r.servedModels, ["c", "x"]);
 assert.equal(r.agentsSeeded, 2);
 assert.equal(r.rulesSeeded, 6);
 

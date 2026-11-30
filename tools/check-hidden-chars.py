@@ -68,6 +68,7 @@ def main():
         if p.is_file() and ".git" not in p.parts
         and "__pycache__" not in p.parts and p.suffix != ".pyc"
         and p.resolve() != out_path
+        and p.name != "hidden-chars-report.md"
     )
     total = 0
     lines = ["# Hidden-chars report — text read only, no code run\n"]

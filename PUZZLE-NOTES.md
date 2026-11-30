@@ -112,6 +112,29 @@
 - এক করতে হবে: একটাই alias (persona JSON-এর modelId) + একটাই `resolveAlias` (phase-b/model-mask.js) + prompt-এ `checkLeak` গেট।
 - অবস্থা: যাচাই হয়েছে (ফেজ B ধাপ ৫)
 
+## টুকরো ২৩ — কিওয়ার্ড স্কোরিং তিন জায়গায়
+- `scoreTool` (lib/tool-budget.js: intent স্কোর — নামে ৫, বর্ণনায় ১, পুরো নাম +২০),
+  `searchToolCatalog` স্কোরিং (api.js:5039 — নামে ২, বর্ণনায় ১), আর কিওয়ার্ড
+  টেবিল (phase-c/keywords.json + matchKeywords) — তিনটেই “ইউজারের কথায় কোন টুল”
+  বের করে, তিন রকম নিয়মে।
+- এক করতে হবে: একটাই কিওয়ার্ড টেবিল + একটাই ম্যাচার — dispatcher-এর ভেতরে।
+  budget ranking আর lazy discovery তখন লাগে কি না, ফেজ D-র আগে ঠিক করতে হবে।
+- অবস্থা: যাচাই হয়েছে (ফেজ C)
+
+## টুকরো ২৪ — capability গেট দুই রকম
+- `allowsTools` (provider/tools.js) — row না থাকলে / NULL হলে `return true`
+  (unknown ⇒ allow)। `supportsCapability` (phase-b/model-registry.js) — fail-closed।
+- এক করতে হবে: একটাই গেট, fail-closed — `allowsTools`-কে `supportsCapability`-এর
+  নিয়মে আনা।
+- অবস্থা: যাচাই হয়েছে (ফেজ C)
+
+## টুকরো ২৫ — টুল সংখ্যা আর মরা নাম
+- `MCP_TOOLS` ২৮ এন্ট্রি (api.js:9099) বনাম ডকুমেন্টের ২৬ core — ২-এর অমিল;
+  `WEB_CHAT_TOOLS`-এ `get_time`/`calculate` ক্যাটালগে নেই।
+- এক করতে হবে: সংখ্যা ঠিক করা (২৮ লেখা বা ২টা সরানো) + মরা নাম allowlist থেকে
+  সরানো বা টুল হিসেবে যোগ করা।
+- অবস্থা: যাচাই হয়েছে (ফেজ C)
+
 ## অপটিমাইজেশনের নীতি
 1. একটা কাজ, একটা ফাংশন, একটা জায়গা।
 2. নাম দিয়ে ডুপ্লিকেট ধরা যায় না — আচরণ দিয়ে ধরতে হয় (ধাপ ১০-এ নামে মিল ০, তবু ডুপ্লিকেট আছে)।

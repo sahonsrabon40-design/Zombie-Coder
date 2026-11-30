@@ -42,6 +42,7 @@ node phase-f/test-skills.js
 node phase-g/test-compiler.js
 node phase-h/test-client-trust.js
 node phase-i/test-paths.js
+node phase-j/test-planning.js
 ```
 
 সবগুলো Node built-ins দিয়ে চলে (Node 24)। কোনো ডেমো কোড নেই, কোডে বাংলা নেই, হিডেন চর ০টা (`tools/check-hidden-chars.py`)।
@@ -53,7 +54,7 @@ node phase-i/test-paths.js
 - `STATUS.md` — কী হয়েছে, কী বাকি
 - `CHECKLIST-IMPLEMENTATION-RUN.md` — বাস্তবায়ন রানের চেকলিস্ট আর নিয়ম
 - `PLAN-V2-ARCHITECTURE.md` — পরিকল্পনা v2/v2.1, ফেজ A–K, নীতি §১০
-- `PUZZLE-NOTES.md` — এক ফাংশন, সব জায়গায় (৪৬ টুকরো)
+- `PUZZLE-NOTES.md` — এক ফাংশন, সব জায়গায় (৫৪ টুকরো)
 - `phase-a/` — এথিক্স মডিউল, পার্সোনা JSON, বুটস্ট্র্যাপ সিড, DB স্কিমা, কনটেক্সট বাজেট
 - `phase-b/` — মডেল রেজিস্ট্রি, মডেল সিড, প্রোভাইডার মিরর, বুট ওয়্যারিং + টেস্ট
 - `phase-c/` — টুল ডিসপ্যাচার, স্যানিটাইজার, কিওয়ার্ড টেবিল + টেস্ট
@@ -62,6 +63,8 @@ node phase-i/test-paths.js
 - `phase-f/` — স্কিলস: canonical JSON + YAML-frontmatter Markdown পার্সার + on-demand লোড (working-dir ম্যানেজারের সীমানা দিয়ে) + টেস্ট
 - `phase-g/` — কম্পাইলার: write → compile → report (`.js` = node:vm সিনট্যাক্স, `skills/*.md` = ফেজ F validator, বাকি "unsupported" ফেল) + টেস্ট
 - `phase-h/` — ক্লায়েন্ট ট্রাস্ট: ৫ বাধ্যতামূলক হেডার + leak চেক, ভার্সন চুক্তি, ACME সার্ট-স্ট্যাটাস চেক, হ্যান্ডশেক চেকলিস্ট (injected probe) + node:https probe সীম + টেস্ট
+- `phase-i/` — পাথ: দুই রুট এক রেজলভার (গ্লোবাল read-only + working dir) + UDS ডিরেক্টরি ট্রান্সফার head/manifest (local-এ কনটেন্ট ০ বাইট) + টেস্ট
+- `phase-j/` — প্ল্যানিং: ভাগ ছাড়া কাজ শুরু নয় — derive/explicit প্ল্যান, fail-closed validation, topo ক্রম, planGate/assertPlanned/guardedExecute (গেট ছাড়া ০ এজেন্ট কল) + টেস্ট
 - `tools/` — স্ক্যান স্ক্রিপ্ট (টেক্সট-শুধু, কোড চালায় না)
 - `runbooks/RB-01-api-monolith.md` — api.js ১৯,০৫৩ লাইন
 - `runbooks/RB-02-provider-binding.md` — এজেন্ট বাইন্ডিং অদৃশ্য

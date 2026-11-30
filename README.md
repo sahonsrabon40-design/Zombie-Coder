@@ -38,6 +38,7 @@ node phase-d/test-mission-router.js
 node phase-d/test-mission-executor.js
 node phase-e/test-web-interpreter.js
 node phase-e/test-working-dir.js
+node phase-f/test-skills.js
 ```
 
 সবগুলো Node built-ins দিয়ে চলে (Node 24)। কোনো ডেমো কোড নেই, কোডে বাংলা নেই, হিডেন চর ০টা (`tools/check-hidden-chars.py`)।
@@ -49,12 +50,13 @@ node phase-e/test-working-dir.js
 - `STATUS.md` — কী হয়েছে, কী বাকি
 - `CHECKLIST-IMPLEMENTATION-RUN.md` — বাস্তবায়ন রানের চেকলিস্ট আর নিয়ম
 - `PLAN-V2-ARCHITECTURE.md` — পরিকল্পনা v2/v2.1, ফেজ A–K, নীতি §১০
-- `PUZZLE-NOTES.md` — এক ফাংশন, সব জায়গায় (৩৫ টুকরো)
+- `PUZZLE-NOTES.md` — এক ফাংশন, সব জায়গায় (৩৯ টুকরো)
 - `phase-a/` — এথিক্স মডিউল, পার্সোনা JSON, বুটস্ট্র্যাপ সিড, DB স্কিমা, কনটেক্সট বাজেট
 - `phase-b/` — মডেল রেজিস্ট্রি, মডেল সিড, প্রোভাইডার মিরর, বুট ওয়্যারিং + টেস্ট
 - `phase-c/` — টুল ডিসপ্যাচার, স্যানিটাইজার, কিওয়ার্ড টেবিল + টেস্ট
 - `phase-d/` — মিশন রাউটার, ডিবেট বাজেট, সিঙ্গেল ভেরিফিকেশন + টেস্ট
 - `phase-e/` — ওয়েব ইন্টারপ্রেটার সীমানা (classify → route → delegate) + working-dir ম্যানেজার (প্রতি প্রজেক্ট এক ডিরেক্টরি, symlink-escape গেট) + টেস্ট
+- `phase-f/` — স্কিলস: canonical JSON + YAML-frontmatter Markdown পার্সার + on-demand লোড (working-dir ম্যানেজারের সীমানা দিয়ে) + টেস্ট
 - `tools/` — স্ক্যান স্ক্রিপ্ট (টেক্সট-শুধু, কোড চালায় না)
 - `runbooks/RB-01-api-monolith.md` — api.js ১৯,০৫৩ লাইন
 - `runbooks/RB-02-provider-binding.md` — এজেন্ট বাইন্ডিং অদৃশ্য

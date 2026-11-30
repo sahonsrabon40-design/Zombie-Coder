@@ -41,6 +41,7 @@ node phase-e/test-working-dir.js
 node phase-f/test-skills.js
 node phase-g/test-compiler.js
 node phase-h/test-client-trust.js
+node phase-i/test-paths.js
 ```
 
 সবগুলো Node built-ins দিয়ে চলে (Node 24)। কোনো ডেমো কোড নেই, কোডে বাংলা নেই, হিডেন চর ০টা (`tools/check-hidden-chars.py`)।

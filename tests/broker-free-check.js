@@ -28,7 +28,7 @@ const TMP = path.join(TMP_ROOT, "broker-free-" + process.pid);
 const RUNTIME_PATHS = [
   "api.js",
   "start.js",
-  "external-mcp.js",
+  "external-mcp/external-mcp.js",
   "lib",
   "scripts",
   "deploy",

@@ -31,7 +31,7 @@
 ## কীভাবে ব্যবহার করবে
 
 1. প্রথমে `document/RUNBOOK.md` পড়ো — P0 টেবিল আর অগ্রাধিকার।
-2. একটা সমস্যা ঠিক করতে চাইলে তার `runbooks/RB-0X-*.md` ফাইলটা খোলো।
+2. একটা সমস্যা ঠিক করতে চাইলে তার `document/runbooks/RB-0X-*.md` ফাইলটা খোলো।
 3. প্রতিটা ফাইলে আছে: প্রমাণ, মূল কারণ, ঠিক করার ধাপ, ফাংশন টেস্ট, UX টেস্ট।
 4. ঠিক হয়েছে বলার আগে দুটো টেস্টই পাস করতে হবে — শুধু ফাংশন পাস করলেই হবে না।
 5. বাস্তবায়নের ক্রম আর নিয়ম: `document/checklists/CHECKLIST-IMPLEMENTATION-RUN.md`।
@@ -104,18 +104,18 @@ node work/phase-n/test-provider-health.js
 - `lib/` — env (SSOT), db-guard, fs-scope, model-choice, session, zc-log
 - `agent/` — ৯ এজেন্টের সংজ্ঞা (persona টেক্সটসহ)
 - `modules/` — পুরনো মডিউল (chat-interpreter, compiler, workspace, skill-parser, verify, agents, edge-proxy…) — ফেজ মডিউল প্রমাণিত হলে এগুলো সরবে
-- `note-store.js` — নোট/মেমরি স্টোর (data/notes.json)
+- `lib/note-store.js` — নোট/মেমরি স্টোর (data/notes.json)
 - `document/JOIN-PLAN.md` — জোড়া লাগানোর পরিকল্পনা + ফলাফল (ম্যাপ: কোন ফেজ কোন পুরনো মডিউল বদলায়)
 - `document/zombiebd-docs/` — zombiebd-র ১২টা টেক্সট ডক (অডিট, প্ল্যান, গাইডবুক); audio (৯.১MB) আর evidence (ছবি) আনা হয়নি — বাইনারি/ভারী, কপিতে আছে
 - `tests/` — পুরনো ৯৪ টেস্ট (রেফারেন্স হিসেবে; রানার আমাদের ফেজ টেস্ট)
 - `tools/` — স্ক্যান স্ক্রিপ্ট (টেক্সট-শুধু, কোড চালায় না)
-- `runbooks/RB-01-api-monolith.md` — api.js ১৯,০৫৩ লাইন
-- `runbooks/RB-02-provider-binding.md` — এজেন্ট বাইন্ডিং অদৃশ্য
-- `runbooks/RB-03-tool-count.md` — টুল সংখ্যা ৩৬ / ১০১ / ১৫৫
-- `runbooks/RB-04-mission-multiagent.md` — mission নামে এক এজেন্ট
-- `runbooks/RB-05-tests.md` — টেস্ট রানার নেই
-- `runbooks/RB-06-security-p0.md` — সিকিউরিটি P0
-- `runbooks/RB-07-streaming-writefile.md` — স্ট্রিমিং fallback নেই, write_file যাচাই নেই
+- `document/runbooks/RB-01-api-monolith.md` — api.js ১৯,০৫৩ লাইন
+- `document/runbooks/RB-02-provider-binding.md` — এজেন্ট বাইন্ডিং অদৃশ্য
+- `document/runbooks/RB-03-tool-count.md` — টুল সংখ্যা ৩৬ / ১০১ / ১৫৫
+- `document/runbooks/RB-04-mission-multiagent.md` — mission নামে এক এজেন্ট
+- `document/runbooks/RB-05-tests.md` — টেস্ট রানার নেই
+- `document/runbooks/RB-06-security-p0.md` — সিকিউরিটি P0
+- `document/runbooks/RB-07-streaming-writefile.md` — স্ট্রিমিং fallback নেই, write_file যাচাই নেই
 
 ## নিয়ম
 

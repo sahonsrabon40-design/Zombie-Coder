@@ -123,7 +123,7 @@ function runCli(cwd, args) {
 
   await check("runtime: no experiment-project reference", () => {
     const files = [
-      "external-mcp.js",
+      "external-mcp/external-mcp.js",
       "external mcp/servers.json",
       "external mcp/servers.example.json",
       "external mcp/skill-mcp.js",
@@ -163,7 +163,7 @@ function runCli(cwd, args) {
   );
   process.env.EXTERNAL_MCP_CONFIG = configPath;
   process.env.EXTERNAL_MCP_URLS = "";
-  const external = require(path.join(ROOT, "external-mcp.js"));
+  const external = require(path.join(ROOT, "external-mcp", "external-mcp/external-mcp.js"));
 
   const results = await external.loadAll();
   const skills = results.find((result) => result.name === "skills");

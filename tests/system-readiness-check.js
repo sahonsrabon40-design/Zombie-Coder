@@ -300,7 +300,7 @@ async function bridgeAutoSelect() {
 
   const port = await freePort();
   const socket = path.join(SCRATCH, "readiness-bridge-" + process.pid + ".sock");
-  const child = spawn(process.execPath, [path.join(ROOT, "local-llm-bridge.js")], {
+  const child = spawn(process.execPath, [path.join(ROOT, "bridge", "bridge/local-llm-bridge.js")], {
     cwd: ROOT,
     env: Object.assign({}, process.env, {
       BRIDGE_BACKEND: "ollama",
@@ -653,7 +653,7 @@ async function main() {
     const required = [
       "api.js",
       "start.js",
-      "local-llm-bridge.js",
+      "bridge/local-llm-bridge.js",
       "lib/system-info.js",
       "lib/env.js",
       "scripts/boot-all.sh",
@@ -667,7 +667,7 @@ async function main() {
   });
 
   await check("static syntax", () => {
-    for (const file of ["api.js", "start.js", "local-llm-bridge.js", "lib/system-info.js", "scripts/caddy-render.js", "tests/agent-tools-check.js"]) {
+    for (const file of ["api.js", "start.js", "bridge/local-llm-bridge.js", "lib/system-info.js", "scripts/caddy-render.js", "tests/agent-tools-check.js"]) {
       const result = run(process.execPath, ["--check", path.join(ROOT, file)]);
       if (result.status !== 0) throw new Error(file + ": " + (result.stderr || "").trim().slice(0, 160));
     }
@@ -678,7 +678,7 @@ async function main() {
   });
 
   await check("static wiring", () => {
-    const bridge = fs.readFileSync(path.join(ROOT, "local-llm-bridge.js"), "utf8");
+    const bridge = fs.readFileSync(path.join(ROOT, "bridge", "bridge/local-llm-bridge.js"), "utf8");
     if (!bridge.includes("refreshModelState") || !bridge.includes("resolveRequestModel")) {
       throw new Error("bridge has no model auto-select");
     }

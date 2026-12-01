@@ -86,12 +86,12 @@ if (pkg) {
 // ─────────────────────────────────────────────────────────────
 const identity = JSON.parse(read("identity.json")).system_identity;
 const startVersion = (read("start.js").match(/const VERSION = "([^"]+)"/) || [])[1];
-const domainVersion = (read("domain-config.js").match(/SERVER_VERSION \|\| "([^"]+)"/) || [])[1];
+const domainVersion = (read("lib/domain-config.js").match(/SERVER_VERSION \|\| "([^"]+)"/) || [])[1];
 const versions = {
   "package.json": pkg && pkg.version,
   "identity.json": identity.version,
   "start.js": startVersion,
-  "domain-config.js": domainVersion,
+  "lib/domain-config.js": domainVersion,
 };
 const unique = new Set(Object.values(versions).filter(Boolean));
 assert(

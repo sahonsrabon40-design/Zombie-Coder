@@ -94,7 +94,7 @@ const { createAuth } = require("./work/phase-m/auth");
 // Phase N: provider fallback + health ledger + rate-limit state (P1 gaps
 // #14, #15, #21, #77, #78, #127).
 const { createProviderHealth, resolveAllProviders } = require("./work/phase-n/provider-health");
-const { initNoteStore } = require("./note-store");
+const { initNoteStore } = require("./lib/note-store");
 
 const VERSION = require("./package.json").version;
 const APP_ROOT = __dirname;

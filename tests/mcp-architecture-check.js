@@ -271,7 +271,7 @@ for (const file of ["external mcp/servers.json", "external mcp/servers.example.j
   });
 }
 check("external-mcp.js has a real stdio client path", () => {
-  const source = read("external-mcp.js");
+  const source = read("external-mcp/external-mcp.js");
   assert.ok(source.includes("createStdioClient"), "createStdioClient missing");
   assert.ok(source.includes('"stdio"'), "stdio transport missing");
   assert.ok(source.includes("stdioServers"), "stdio server registry missing");

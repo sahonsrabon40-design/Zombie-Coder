@@ -51,7 +51,7 @@ function tempDir(prefix) {
 const envSrc = read("lib/env.js");
 const apiSrc = read("api.js");
 const startSrc = read("start.js");
-const bridgeSrc = read("local-llm-bridge.js");
+const bridgeSrc = read("bridge/local-llm-bridge.js");
 const ttsSrc = read("external mcp/tts-mcp.js");
 const screenSrc = read("external mcp/screen-recorder-mcp.js");
 const secretSrc = read("lib/secret-store.js");
@@ -136,7 +136,7 @@ const providerFiles = fs
   .readdirSync(path.join(ROOT, "provider"))
   .filter((name) => name.endsWith(".js"))
   .map((name) => "provider/" + name);
-const homedirOffenders = ["api.js", "start.js", "local-llm-bridge.js", ...providerFiles,
+const homedirOffenders = ["api.js", "start.js", "bridge/local-llm-bridge.js", ...providerFiles,
   "external mcp/tts-mcp.js", "external mcp/screen-recorder-mcp.js"].filter((rel) =>
   /os\.homedir\(\)/.test(read(rel)),
 );

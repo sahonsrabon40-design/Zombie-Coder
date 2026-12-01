@@ -598,7 +598,7 @@ async function main() {
   const deadPort = await freePort();
   const bridgePort = await freePort();
   const startedAt = Date.now();
-  const bridge = spawn(process.execPath, [path.join(ROOT, "local-llm-bridge.js")], {
+  const bridge = spawn(process.execPath, [path.join(ROOT, "bridge", "local-llm-bridge.js")], {
     cwd: ROOT,
     env: Object.assign({}, process.env, {
       BRIDGE_PORT: String(bridgePort),
@@ -670,7 +670,7 @@ async function main() {
   // restart. The live gateway is a real OpenAI-compatible upstream on this
   // machine, so bridge -> gateway -> Gemini proves discovery and routing.
   const discoveredPort = await freePort();
-  const discovered = spawn(process.execPath, [path.join(ROOT, "local-llm-bridge.js")], {
+  const discovered = spawn(process.execPath, [path.join(ROOT, "bridge", "local-llm-bridge.js")], {
     cwd: ROOT,
     env: Object.assign({}, process.env, {
       BRIDGE_PORT: String(discoveredPort),

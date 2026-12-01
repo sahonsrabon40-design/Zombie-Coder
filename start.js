@@ -1217,7 +1217,7 @@ async function startBridge() {
     return { started: false, port, healthy: false, error: "port_occupied" };
   }
 
-  const script = path.join(DIST_DIR, "local-llm-bridge.js");
+  const script = path.join(DIST_DIR, "bridge", "local-llm-bridge.js");
   if (!fs.existsSync(script)) {
     console.warn("[BRIDGE] script missing: " + script);
     return { started: false, port, healthy: false, error: "script_missing" };

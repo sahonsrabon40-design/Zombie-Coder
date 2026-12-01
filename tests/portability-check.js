@@ -51,8 +51,8 @@ function inside(root, candidate, suffix) {
 const SCAN_PATHS = [
   "api.js",
   "start.js",
-  "local-llm-bridge.js",
-  "cdp-pipe.js",
+  "bridge/local-llm-bridge.js",
+  "transport/cdp-pipe.js",
   "lib",
   "modules",
   "scripts",

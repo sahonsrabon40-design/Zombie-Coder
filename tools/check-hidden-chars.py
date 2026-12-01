@@ -59,7 +59,7 @@ def scan_file(path: pathlib.Path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", required=True)
-    ap.add_argument("--out", default="hidden-chars-report.md")
+    ap.add_argument("--out", default="document/hidden-chars-report.md")
     args = ap.parse_args()
     root = pathlib.Path(args.root)
     out_path = pathlib.Path(args.out).resolve()

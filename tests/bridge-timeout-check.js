@@ -90,7 +90,7 @@ async function main() {
   // ─── 1. Static wiring ─────────────────────────────────────────────────
   const transportSrc = read("provider/transport.js");
   const apiSrc = read("api.js");
-  const bridgeSrc = read("local-llm-bridge.js");
+  const bridgeSrc = read("bridge/local-llm-bridge.js");
 
   check(
     "transport requires lib/provider-timeout",

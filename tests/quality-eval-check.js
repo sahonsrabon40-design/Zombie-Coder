@@ -295,7 +295,7 @@ function intentCase(text, expected) {
     "package.json": pkg.version,
     "identity.json": JSON.parse(read("identity.json")).system_identity.version,
     "start.js": (read("start.js").match(/const VERSION = "([^"]+)"/) || [])[1],
-    "domain-config.js": (read("domain-config.js").match(/SERVER_VERSION \|\| "([^"]+)"/) || [])[1],
+    "lib/domain-config.js": (read("lib/domain-config.js").match(/SERVER_VERSION \|\| "([^"]+)"/) || [])[1],
   };
   await runCase("version: four sources agree", () => {
     const values = new Set(Object.values(versionSources).filter(Boolean));

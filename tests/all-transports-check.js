@@ -276,7 +276,7 @@ async function main() {
   // from the production derivation (APP_URL, MAIN_HOST, TOOL_BASE_DOMAIN x
   // deploy/tools.json); a hardcoded subdomain list failed once the edge moved
   // to localhost with an empty TOOL_BASE_DOMAIN.
-  const caddyOrigins = require("../domain-config.js").deriveCorsOrigins(ENV.values);
+  const caddyOrigins = require("../lib/domain-config.js").deriveCorsOrigins(ENV.values);
   const originStatuses = [];
   for (const origin of caddyOrigins) {
     const res = await mcpToolHttp(origin, "get_working_dir", {});

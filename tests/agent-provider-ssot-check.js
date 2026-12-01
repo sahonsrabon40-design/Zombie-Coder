@@ -494,7 +494,7 @@ run("bridge defaults come from lib/env and cdp has no host-pinned path", () => {
   assert.strictEqual(env.DEFAULTS.BRIDGE_PORT, "11435");
   assert.strictEqual(env.DEFAULTS.BRIDGE_INTERNAL_PORT, "11437");
 
-  const bridge = stripComments(fs.readFileSync(path.join(ROOT, "local-llm-bridge.js"), "utf8"));
+  const bridge = stripComments(fs.readFileSync(path.join(ROOT, "bridge", "local-llm-bridge.js"), "utf8"));
   assert.ok(
     bridge.includes("DEFAULTS.BRIDGE_PORT") &&
       bridge.includes("DEFAULTS.BRIDGE_INTERNAL_PORT"),
@@ -505,7 +505,7 @@ run("bridge defaults come from lib/env and cdp has no host-pinned path", () => {
     "local-llm-bridge.js reintroduced a literal bridge port default",
   );
 
-  const cdp = stripComments(fs.readFileSync(path.join(ROOT, "cdp-pipe.js"), "utf8"));
+  const cdp = stripComments(fs.readFileSync(path.join(ROOT, "transport", "cdp-pipe.js"), "utf8"));
   assert.ok(!cdp.includes("/opt/google/chrome/chrome"), "cdp-pipe.js pins a distro Chrome path");
   assert.ok(!cdp.includes("/tmp/opencode"), "cdp-pipe.js pins a host tmp path");
   assert.ok(cdp.includes("os.tmpdir()"), "cdp-pipe.js must use os.tmpdir()");

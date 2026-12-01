@@ -31,7 +31,7 @@ const path = require("path");
 const { spawn } = require("child_process");
 
 const ROOT = path.resolve(__dirname, "..");
-const BRIDGE = path.join(ROOT, "local-llm-bridge.js");
+const BRIDGE = path.join(ROOT, "bridge", "local-llm-bridge.js");
 
 const {
   LOOPBACK_HOSTS,
@@ -196,12 +196,12 @@ run("candidates come only from explicit upstreams, configured URL and llama", ()
 // ─── 4. The hidden scan is gone from source and config ───────────────
 run("source and .env.example contain no hidden probe list", () => {
   assert.strictEqual(
-    countInCode("local-llm-bridge.js", "DEFAULT_PROBE_PORTS"),
+    countInCode("bridge/local-llm-bridge.js", "DEFAULT_PROBE_PORTS"),
     0,
     "DEFAULT_PROBE_PORTS is still in local-llm-bridge.js",
   );
   assert.strictEqual(
-    countInCode("local-llm-bridge.js", "BRIDGE_PROBE_DEFAULTS"),
+    countInCode("bridge/local-llm-bridge.js", "BRIDGE_PROBE_DEFAULTS"),
     0,
     "BRIDGE_PROBE_DEFAULTS scan is still in local-llm-bridge.js",
   );

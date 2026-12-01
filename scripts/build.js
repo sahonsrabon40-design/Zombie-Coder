@@ -102,20 +102,22 @@ const VERSION = fs.existsSync(path.join(ROOT, "package.json"))
 
 const COPY_DIRS = [
   "agent",
+  "bridge",
   "lib",
   "modules",
   "provider",
   "tools",
   "normalizer",
   "transport",
-  "external mcp",
-  "external tools",
+  "external-mcp",
+  "external-tools",
   "universal-adapter",
   "public",
   "skills",
   "deploy",
   "scripts",
   "tests",
+  "work",
 ];
 
 // start.js is the launcher and stays at the repo root. It is deliberately not
@@ -123,14 +125,6 @@ const COPY_DIRS = [
 // every run, so a stale dist can never become a second entry point.
 const COPY_FILES = [
   "api.js",
-  "cdp-pipe.js",
-  "domain-config.js",
-  "external-mcp.js",
-  "integrations.js",
-  "mcp-client.js",
-  "mcp-stdio-client.js",
-  "note-store.js",
-  "local-llm-bridge.js",
   "identity.json",
   "PERSONAS.md",
   "README.md",

@@ -41,7 +41,7 @@ const sizeBudget = require("../lib/size-budget.js");
 
 const api = read("api.js");
 const transport = read("provider/transport.js");
-const bridge = read("local-llm-bridge.js");
+const bridge = read("bridge/local-llm-bridge.js");
 const openai = read("provider/openai.js");
 
 // ─────────────────────────────────────────────────────────────

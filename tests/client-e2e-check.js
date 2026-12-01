@@ -50,7 +50,7 @@ function usableChrome() {
 }
 const chrome = usableChrome();
 if (chrome) process.env.CHROME_BIN = chrome;
-const { CDPipe } = require(path.join(ROOT, "cdp-pipe.js"));
+const { CDPipe } = require(path.join(ROOT, "transport", "cdp-pipe.js"));
 const OPENCODE =
   process.env.OPENCODE_CLI ||
   path.join(process.env.HOME || "", ".local", "node", "bin", "opencode");

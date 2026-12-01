@@ -22,10 +22,11 @@
 - **ফেজ I শেষ:** পাথ — দুই রুট এক রেজলভার + UDS ডিরেক্টরি ট্রান্সফার head/manifest (local-এ কনটেন্ট ০ বাইট)। টেস্ট ৯৭/৯৭।
 - **ফেজ J শেষ:** প্ল্যানিং — ভাগ ছাড়া কাজ শুরু নয়, গেট ছাড়া ০ এজেন্ট কল। টেস্ট ১২৯/১২৯।
 - **ফেজ K শেষ:** বিল্ড — একটা সাবটাস্ক একবারে (লেখো → টেস্ট → যাচাই → পরেরটা), প্রথম ব্যর্থতাতেই থামে; ESM ফাঁক বন্ধ (`node --check` সীম)। টেস্ট ৭৬/৭৬। ফেজ A–K শেষ — এরপর লাইভ গেট, তারপর অ্যাডাপ্টার।
-- **জোড়া লাগানো হয়েছে (২০২৬-১২-০২):** ভাইয়ার স্পষ্ট অনুমতিতে (০১:৫০, risk চেক ফেল জেনেই) zombiebd-র কপি এনে নতুন রিপোতে জোড়া দেওয়া হয়েছে — সোর্সের সাথে কোনো সংযোগ নেই (.git আনা হয়নি)। পুরনো ১৯,০৫৩ লাইনের api.js-র জায়গায় নতুন পাতলা `api.js` (৪৮৭ লাইন) — ফেজ A–K মডিউল + `provider/` + `lib/` import করে, বুট লগ ফাংশনসহ (প্রতি ধাপে এক লাইন: ok/fail + সময়; আটকালে ধাপের নামসহ থামে)। ৪ বার বুট পরীক্ষা: বুট ok (seed: ৯ এজেন্ট, ৬ নিয়ম, served মডেল), `/health` ok, রাউটিং ok (security-hero), মডেল রেজল্যুশন fail-closed (না থাকলে অনুমান নয় — `model-not-found`)। ভুল ধরা: `llamacpp` builtin id নয় (provider/defaults.js-এ নেই) — ভুল id-তে baseUrl খালি হয়ে `Invalid URL` আসে; llama.cpp এন্ডপয়েন্ট `custom_1` হিসেবে (`CUSTOM_PROVIDER_1_URL=https://gpu.zombiecoder.my.id/v1`) — তারপর রিকোয়েস্ট সত্যিই এন্ডপয়েন্টে পৌঁছেছে, উত্তর এসেছে `Invalid API key` (key ছাড়া)। মানে লাইভ গেট auth-সীমানা পর্যন্ত প্রমাণিত — পুরো উত্তর পেতে `CUSTOM_PROVIDER_1_KEY` .env-এ বসাতে হবে (key কখনো চ্যাটে/কোডে নয়)। P0 এখনো খোলা — /v1-এ auth নেই, ইন্টারনেটে খুলো না।
+- **জোড়া লাগানো হয়েছে (২০২৬-১২-০২):** ভাইয়ার স্পষ্ট অনুমতিতে (০১:৫০, risk চেক ফেল জেনেই) zombiebd-র কপি এনে নতুন রিপোতে জোড়া দেওয়া হয়েছে — সোর্সের সাথে কোনো সংযোগ নেই (.git আনা হয়নি)। পুরনো ১৯,০৫৩ লাইনের api.js-র জায়গায় নতুন পাতলা `api.js` (৪৮৭ লাইন, গ্যাপ বানানোর পর ৮২৭) — ফেজ A–K মডিউল + `provider/` + `lib/` import করে, বুট লগ ফাংশনসহ (প্রতি ধাপে এক লাইন: ok/fail + সময়; আটকালে ধাপের নামসহ থামে)। ৪ বার বুট পরীক্ষা: বুট ok (seed: ৯ এজেন্ট, ৬ নিয়ম, served মডেল), `/health` ok, রাউটিং ok (security-hero), মডেল রেজল্যুশন fail-closed (না থাকলে অনুমান নয় — `model-not-found`)। ভুল ধরা: `llamacpp` builtin id নয় (provider/defaults.js-এ নেই) — ভুল id-তে baseUrl খালি হয়ে `Invalid URL` আসে; llama.cpp এন্ডপয়েন্ট `custom_1` হিসেবে (`CUSTOM_PROVIDER_1_URL=https://gpu.zombiecoder.my.id/v1`) — তারপর রিকোয়েস্ট সত্যিই এন্ডপয়েন্টে পৌঁছেছে, উত্তর এসেছে `Invalid API key` (key ছাড়া)। মানে লাইভ গেট auth-সীমানা পর্যন্ত প্রমাণিত — পুরো উত্তর পেতে `CUSTOM_PROVIDER_1_KEY` .env-এ বসাতে হবে (key কখনো চ্যাটে/কোডে নয়)।
+- **ফিচার গ্যাপ চেক + গ্যাপ বানানো (২০২৬-১২-০২):** পুরনো api.js-এর ১৩২ ফিচার/রুট লাইন বাই লাইন চেক (`document/FEATURE-GAP-CHECK.md`) — COVERED-NEW ৭, WIRED-COPIED ৫, PRESENT-NOT-WIRED ৫৮, PARTIAL ১৮, GAP ৪৪ (P0 ৫, P1 ২০, P2 ১৯)। এই ধাপে বানানো হয়েছে: ফেজ L — টুল এক্সিকিউশন লুপ (P0 #২৩, টেস্ট ২৯/২৯); ফেজ M — auth: users + api key (hash) + সেশন + users CRUD (P0 #১২০–১২৩, টেস্ট ৩৮/৩৮); ফেজ N — প্রোভাইডার ফলব্যাক + health ledger + rate-limit (P1 #১৪/১৫/২১/৭৭/৭৮/১২৭, টেস্ট ২৬/২৬)। মোট টেস্ট ৯৯০। লাইভ বুটে প্রমাণ: key ছাড়া ৪০১, ভুল key ৪০১, টোকেন ইস্যু → চ্যাট ৫০৩ `model-not-found` (auth পেরিয়ে হ্যান্ডলারে পৌঁছেছে), logout → টোকেন মৃত → ৪০১, non-admin → ৪০৩। **প্রথম বুটে admin key একবার লগে ছাপে — সংরক্ষণ করতে হবে, আর দেখানো হবে না।** টুল-লুপ আর ফলব্যাকের লাইভ প্রমাণ বাকি (প্রোভাইডার key লাগবে)। বাকি গ্যাপ: P1-এর বাকি ১৪টা (usage tracking, SSOT inject, context, web search, WebSocket…) + P2-এর ১৯টা — পরের ধাপে।
 - **নীতি:** লোকাল/ফ্রি বলে কিছু নেই — প্রোভাইডারই প্রোভাইডার, মডেলই মডেল (PLAN-V2 §১০)।
 - **বাস্তবায়ন রান চলছে:** `document/checklists/CHECKLIST-IMPLEMENTATION-RUN.md` — ধাপের পর ধাপ, আলাদা অনুমতি ছাড়াই; তারপর অ্যাডাপ্টার (মূল সার্ভার ছোঁয়া যাবে না)।
-- লাইভ সার্ভার চালানো হয়েছে (২০২৬-১২-০২, ৪ বার বুট) — বুট/হেলথ/রাউট/প্রোভাইডার-HTTP auth-সীমানা পর্যন্ত প্রমাণিত; পুরো মডেল-উত্তর বাকি (key লাগবে)। টুল সংখ্যা ১০১/১৫৫ **UNVERIFIED**।
+- লাইভ সার্ভার চালানো হয়েছে (২০২৬-১২-০২, ৫ বার বুট) — বুট/হেলথ/রাউট/প্রোভাইডার-HTTP auth-সীমানা পর্যন্ত প্রমাণিত; auth ফ্লো লাইভে প্রমাণিত (৪০১/টোকেন/৪০৩/logout); পুরো মডেল-উত্তর বাকি (key লাগবে)। টুল সংখ্যা ১০১/১৫৫ **UNVERIFIED**।
 
 ## কীভাবে ব্যবহার করবে
 
@@ -45,26 +46,29 @@ PORT=5050 CUSTOM_PROVIDER_1_URL=https://gpu.zombiecoder.my.id/v1 \
   node api.js
 ```
 
-বুট লগে প্রতি ধাপে এক লাইন আসে (`[BOOT] env/paths/db/seed/notes/pool/listen`) — কোথায় আটকায়, ধাপের নামেই দেখাবে। রুট: `GET /health`, `POST /v1/chat/completions`, `POST /v1/mission`। মডেল না থাকলে চ্যাট `model-not-found` দিয়ে fail করে — অন্য মডেলে চুপচাপ যায় না। `ZC_MODEL` হলো deployment override: এজেন্টের নিজের মডেল না থাকলে এটাই চলে, তবে সেটাও served হতে হবে।
+বুট লগে প্রতি ধাপে এক লাইন আসে (`[BOOT] env/paths/db/seed/notes/auth/health/pool/listen`) — কোথায় আটকায়, ধাপের নামেই দেখাবে। **প্রথম বুটে admin key একবার লগে ছাপে — সংরক্ষণ করতে হবে, আর দেখানো হবে না।** রুট: `GET /health` (পাবলিক), `POST /v1/chat/completions`, `POST /v1/mission`, `POST /api/mission` (alias), `GET /v1/models`, `GET /api/version`, `GET /api/rate-limit`, `POST /api/auth/verify|session|logout`, `/api/admin/users` (admin)। `/health` আর `/` ছাড়া সব রুটে Bearer সেশন বা `x-api-key` লাগে। মডেল না থাকলে চ্যাট `model-not-found` দিয়ে fail করে — অন্য মডেলে চুপচাপ যায় না। `ZC_MODEL` হলো deployment override: এজেন্টের নিজের মডেল না থাকলে এটাই চলে, তবে সেটাও served হতে হবে।
 
 ## টেস্ট চালানো
 
 ```sh
-node phase-b/test-boot-wiring.js
-node phase-b/test-models-seed.js
-node phase-b/test-provider-mirror.js
-node phase-b/test-model-registry.js
-node phase-c/test-tool-dispatcher.js
-node phase-d/test-mission-router.js
-node phase-d/test-mission-executor.js
-node phase-e/test-web-interpreter.js
-node phase-e/test-working-dir.js
-node phase-f/test-skills.js
-node phase-g/test-compiler.js
-node phase-h/test-client-trust.js
-node phase-i/test-paths.js
-node phase-j/test-planning.js
-node phase-k/test-build.js
+node work/phase-b/test-boot-wiring.js
+node work/phase-b/test-models-seed.js
+node work/phase-b/test-provider-mirror.js
+node work/phase-b/test-model-registry.js
+node work/phase-c/test-tool-dispatcher.js
+node work/phase-d/test-mission-router.js
+node work/phase-d/test-mission-executor.js
+node work/phase-e/test-web-interpreter.js
+node work/phase-e/test-working-dir.js
+node work/phase-f/test-skills.js
+node work/phase-g/test-compiler.js
+node work/phase-h/test-client-trust.js
+node work/phase-i/test-paths.js
+node work/phase-j/test-planning.js
+node work/phase-k/test-build.js
+node work/phase-l/test-tool-loop.js
+node work/phase-m/test-auth.js
+node work/phase-n/test-provider-health.js
 ```
 
 সবগুলো Node built-ins দিয়ে চলে (Node 24)। কোনো ডেমো কোড নেই, কোডে বাংলা নেই, হিডেন চর ০টা (`tools/check-hidden-chars.py`)।
@@ -76,22 +80,26 @@ node phase-k/test-build.js
 - `document/STATUS.md` — কী হয়েছে, কী বাকি
 - `document/checklists/CHECKLIST-IMPLEMENTATION-RUN.md` — বাস্তবায়ন রানের চেকলিস্ট আর নিয়ম
 - `document/PLAN-V2-ARCHITECTURE.md` — পরিকল্পনা v2/v2.1, ফেজ A–K, নীতি §১০
-- `document/PUZZLE-NOTES.md` — এক ফাংশন, সব জায়গায় (৫৮ টুকরো)
-- `document/phase-a/` … `document/phase-k/` — প্রতি ফেজের ডকুমেন্ট (PHASE-X-*.md)
+- `document/PUZZLE-NOTES.md` — এক ফাংশন, সব জায়গায় (৬০ টুকরো)
+- `document/phase-a/` … `document/phase-n/` — প্রতি ফেজের ডকুমেন্ট (PHASE-X-*.md)
+- `document/FEATURE-GAP-CHECK.md` — পুরনো api.js-এর ১৩২ ফিচার/রুট লাইন বাই লাইন চেক (covered / present-not-wired / gap ৪৪)
 - `document/audit/` — ধাপ ১–১৫ (top-to-bottom অডিট) + অডিট চেকলিস্ট
 - `document/checklists/` — সব চেকলিস্ট (বাস্তবায়ন রান, অ্যাডাপ্টার, মূল চেকলিস্ট)
-- `phase-a/` — এথিক্স মডিউল, পার্সোনা JSON, বুটস্ট্র্যাপ সিড, DB স্কিমা, কনটেক্সট বাজেট
-- `phase-b/` — মডেল রেজিস্ট্রি, মডেল সিড, প্রোভাইডার মিরর, বুট ওয়্যারিং + টেস্ট
-- `phase-c/` — টুল ডিসপ্যাচার, স্যানিটাইজার, কিওয়ার্ড টেবিল + টেস্ট
-- `phase-d/` — মিশন রাউটার, ডিবেট বাজেট, সিঙ্গেল ভেরিফিকেশন + টেস্ট
-- `phase-e/` — ওয়েব ইন্টারপ্রেটার সীমানা (classify → route → delegate) + working-dir ম্যানেজার (প্রতি প্রজেক্ট এক ডিরেক্টরি, symlink-escape গেট) + টেস্ট
-- `phase-f/` — স্কিলস: canonical JSON + YAML-frontmatter Markdown পার্সার + on-demand লোড (working-dir ম্যানেজারের সীমানা দিয়ে) + টেস্ট
-- `phase-g/` — কম্পাইলার: write → compile → report (`.js` = node:vm সিনট্যাক্স, `skills/*.md` = ফেজ F validator, বাকি "unsupported" ফেল) + টেস্ট
-- `phase-h/` — ক্লায়েন্ট ট্রাস্ট: ৫ বাধ্যতামূলক হেডার + leak চেক, ভার্সন চুক্তি, ACME সার্ট-স্ট্যাটাস চেক, হ্যান্ডশেক চেকলিস্ট (injected probe) + node:https probe সীম + টেস্ট
-- `phase-i/` — পাথ: দুই রুট এক রেজলভার (গ্লোবাল read-only + working dir) + UDS ডিরেক্টরি ট্রান্সফার head/manifest (local-এ কনটেন্ট ০ বাইট) + টেস্ট
-- `phase-j/` — প্ল্যানিং: ভাগ ছাড়া কাজ শুরু নয় — derive/explicit প্ল্যান, fail-closed validation, topo ক্রম, planGate/assertPlanned/guardedExecute (গেট ছাড়া ০ এজেন্ট কল) + টেস্ট
-- `phase-k/` — বিল্ড: একটা সাবটাস্ক একবারে (লেখো → টেস্ট → যাচাই → পরেরটা), প্রথম ব্যর্থতাতেই থামে; ESM সিনট্যাক্স সীম (`node --check`, temp .mjs/.js) + টেস্ট
-- `api.js` — নতুন পাতলা এন্ট্রি (৪৮৭ লাইন): বুট লগ + `/health` + `/v1/chat/completions` + `/v1/mission` (ফেজ D-র রাউটার/ভেরিফায়ার async-এ চালায় — এক্সিকিউটর নিজে sync, লাইভ সার্ভারে async ড্রাইভার লাগে)
+- `work/phase-a/` — এথিক্স মডিউল, পার্সোনা JSON, বুটস্ট্র্যাপ সিড, DB স্কিমা, কনটেক্সট বাজেট
+- `work/phase-b/` — মডেল রেজিস্ট্রি, মডেল সিড, প্রোভাইডার মিরর, বুট ওয়্যারিং + টেস্ট
+- `work/phase-c/` — টুল ডিসপ্যাচার, স্যানিটাইজার, কিওয়ার্ড টেবিল + টেস্ট
+- `work/phase-d/` — মিশন রাউটার, ডিবেট বাজেট, সিঙ্গেল ভেরিফিকেশন + টেস্ট
+- `work/phase-e/` — ওয়েব ইন্টারপ্রেটার সীমানা (classify → route → delegate) + working-dir ম্যানেজার (প্রতি প্রজেক্ট এক ডিরেক্টরি, symlink-escape গেট) + টেস্ট
+- `work/phase-f/` — স্কিলস: canonical JSON + YAML-frontmatter Markdown পার্সার + on-demand লোড (working-dir ম্যানেজারের সীমানা দিয়ে) + টেস্ট
+- `work/phase-g/` — কম্পাইলার: write → compile → report (`.js` = node:vm সিনট্যাক্স, `skills/*.md` = ফেজ F validator, বাকি "unsupported" ফেল) + টেস্ট
+- `work/phase-h/` — ক্লায়েন্ট ট্রাস্ট: ৫ বাধ্যতামূলক হেডার + leak চেক, ভার্সন চুক্তি, ACME সার্ট-স্ট্যাটাস চেক, হ্যান্ডশেক চেকলিস্ট (injected probe) + node:https probe সীম + টেস্ট
+- `work/phase-i/` — পাথ: দুই রুট এক রেজলভার (গ্লোবাল read-only + working dir) + UDS ডিরেক্টরি ট্রান্সফার head/manifest (local-এ কনটেন্ট ০ বাইট) + টেস্ট
+- `work/phase-j/` — প্ল্যানিং: ভাগ ছাড়া কাজ শুরু নয় — derive/explicit প্ল্যান, fail-closed validation, topo ক্রম, planGate/assertPlanned/guardedExecute (গেট ছাড়া ০ এজেন্ট কল) + টেস্ট
+- `work/phase-k/` — বিল্ড: একটা সাবটাস্ক একবারে (লেখো → টেস্ট → যাচাই → পরেরটা), প্রথম ব্যর্থতাতেই থামে; ESM সিনট্যাক্স সীম (`node --check`, temp .mjs/.js) + টেস্ট
+- `work/phase-l/` — টুল এক্সিকিউশন লুপ: chat → tool_calls → parse → dispatch (যাচাই) → execute → ফেরত (সর্বোচ্চ ৫ রাউন্ড); নিরাপদ গাণিতিক evaluator + get_time/calculate builtin এক্সিকিউটর + টেস্ট (২৯/২৯)
+- `work/phase-m/` — auth: users + api key (SHA-256 hash) + সেশন (expiry/revoke) + users CRUD + Bearer/x-api-key গার্ড + টেস্ট (৩৮/৩৮)
+- `work/phase-n/` — প্রোভাইডার ফলব্যাক + health ledger (up/down/cooldown) + rate-limit স্টেট (৪২৯) + টেস্ট (২৬/২৬)
+- `api.js` — নতুন পাতলা এন্ট্রি (৮২৭ লাইন): বুট লগ + `/health` + `/v1/chat/completions` (টুল লুপসহ) + `/v1/mission` + `/api/mission` (alias) + `/v1/models` + `/api/version` + `/api/rate-limit` + auth রুট + admin users (ফেজ D-র রাউটার/ভেরিফায়ার async-এ চালায় — এক্সিকিউটর নিজে sync, লাইভ সার্ভারে async ড্রাইভার লাগে)
 - `provider/` — প্রোভাইডার অ্যাডাপ্টার (openai/groq/gemini/ollama/opencode/llamacpp/custom) + নরমালাইজার + স্কিমা
 - `lib/` — env (SSOT), db-guard, fs-scope, model-choice, session, zc-log
 - `agent/` — ৯ এজেন্টের সংজ্ঞা (persona টেক্সটসহ)

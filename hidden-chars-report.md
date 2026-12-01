@@ -1,9 +1,9 @@
 # Hidden-chars report — text read only, no code run
 
 
-## data/models.db
+## document/JOIN-PLAN.md
 
-- unreadable — line 0 — 'utf-8' codec can't decode byte 0x95 in position 98: invalid start byte
+- variation-selector — line 80 — U+FE0F
 
 ## document/zombiebd-docs/AUDIT-APIJS-2026-11-23.md
 
@@ -55,7 +55,7 @@
 - homoglyph? — line 31 — Χ = Greek X
 
 ## Result
-- files: 392
+- files: 401
 - suspects: 35
 
 - Decide each line above by reading it yourself — do not auto-delete.

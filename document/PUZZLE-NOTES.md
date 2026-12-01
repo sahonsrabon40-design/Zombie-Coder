@@ -63,18 +63,18 @@
 
 ## টুকরো ১৮ — মডেল সিড api.js-এর ভেতরে + পার্সার ×২ জায়গা
 - `syncModelsToDb` (api.js:1462) + `parseModelsEnv` (826) + `parseCustomModelsEnv` (872) — সব api.js-এর ভেতরে; রিমোট ফলব্যাক আলাদা।
-- এক করতে হবে: একটাই `models-seed.js` (ENV → DB upsert), পার্সার এক জায়গায় (phase-b/models-seed.js)।
+- এক করতে হবে: একটাই `models-seed.js` (ENV → DB upsert), পার্সার এক জায়গায় (work/phase-b/models-seed.js)।
 - অবস্থা: যাচাই হয়েছে (ফেজ B ধাপ ২)
 
 ## টুকরো ১৭ — list[0] ×২ + supports allow ×৩
 - `chooseUsableModel` (model-choice.js:22) আর `pickUtilityModel` (api.js:2928) — দুজনেই প্রথমটা তুলে নেয়।
 - `supports()` (provider/index.js:98, 103, 105) — অচেনা মানে allow।
-- এক করতে হবে: একটাই `resolveModel` + fail-closed `supportsCapability` (phase-b/model-registry.js)।
+- এক করতে হবে: একটাই `resolveModel` + fail-closed `supportsCapability` (work/phase-b/model-registry.js)।
 - অবস্থা: যাচাই হয়েছে (ফেজ B ধাপ ১)
 
 ## টুকরো ১৬ — সিড-একবার (api.js:4404) + রিমোট রেজিস্ট্রি
 - `seedAgentsFromPersonas()` শুধু খালি টেবিলে সিড করে, আর কখনো আপডেট করে না; ভাঙা এজেন্ট চুপচাপ বাদ পড়ে।
-- এক করতে হবে: একটাই বুটস্ট্র্যাপ-সিড মডিউল, upsert দিয়ে — ফাইল বদলালে DB বদলাবে (phase-a/bootstrap-seed.js)।
+- এক করতে হবে: একটাই বুটস্ট্র্যাপ-সিড মডিউল, upsert দিয়ে — ফাইল বদলালে DB বদলাবে (work/phase-a/bootstrap-seed.js)।
 - এজেন্ট ডেটা ৩ জায়গায় (agent/*.js, DB, .zombiecoder/agents/*.md) — ফাইল সিডের উৎস, DB রানটাইমের একমাত্র উৎস।
 - অবস্থা: যাচাই হয়েছে (ফেজ A ধাপ ৩)
 
@@ -98,24 +98,24 @@
 
 ## টুকরো ২০ — বুটের ক্রম: সিড + মিরর + disabled তিন জায়গা
 - বুটে loadModelsFromDb + syncEnvModelsToDb + loadDisabledState + ensureModelsRegistry + ৩ এজেন্ট সিড — সব api.js-এর ভেতরে, ক্রমটাই বাগের উৎস (disabled মিররের পরে পড়ায় মুছে যেত)।
-- এক করতে হবে: একটাই `boot()` (phase-b/boot-wiring.js) — load → disabled → normalize → seed → mirror → db-লোড → servedModels → agents।
+- এক করতে হবে: একটাই `boot()` (work/phase-b/boot-wiring.js) — load → disabled → normalize → seed → mirror → db-লোড → servedModels → agents।
 - `loadRuntimeConfig` + `loadUsageFromDb` শুধু পড়া — বুট ওয়্যারিংয়ে নেই, api.js-এই থাকবে।
 - অবস্থা: যাচাই হয়েছে (ফেজ B ধাপ ৪)
 
 ## টুকরো ২১ — FREE_MODELS + লোকাল/ফ্রি লেবেল
 - api.js-এ `FREE_MODELS` (২৮৭৪) + `refreshFreeModels` (২৮৮৫, ডাক ৮ জায়গায়) — “ফ্রি” বলে ক্যাটাগরি, আসলে লাইভ ক্যাটালগের সব মডেলের তালিকা। “Local LLM Bridge” (৯৯৬) — “লোকাল” বলে ক্যাটাগরি, আসলে একটা প্রোভাইডার।
-- এক করতে হবে: একটাই `servedModels` (phase-b/boot-wiring.js) — লাইভ ক্যাটালগ যা দেয়, তাই। প্রোভাইডারই প্রোভাইডার, মডেলই মডেল (PLAN-V2-এর নীতি §১০)।
+- এক করতে হবে: একটাই `servedModels` (work/phase-b/boot-wiring.js) — লাইভ ক্যাটালগ যা দেয়, তাই। প্রোভাইডারই প্রোভাইডার, মডেলই মডেল (PLAN-V2-এর নীতি §১০)।
 - অবস্থা: যাচাই হয়েছে (ফেজ B ধাপ ৪-এর পরের সংশোধন)
 
 ## টুকরো ২২ — মাস্কিং: alias এক জায়গায়, আসল নাম সার্ভারে
 - এজেন্ট ফাইলে আসল মডেল নাম, persona JSON-এ আসল নাম (modelId), DB-তে আসল নাম — তিন জায়গায় আসল নাম, মাস্কিং কোথাও নেই।
-- এক করতে হবে: একটাই alias (persona JSON-এর modelId) + একটাই `resolveAlias` (phase-b/model-mask.js) + prompt-এ `checkLeak` গেট।
+- এক করতে হবে: একটাই alias (persona JSON-এর modelId) + একটাই `resolveAlias` (work/phase-b/model-mask.js) + prompt-এ `checkLeak` গেট।
 - অবস্থা: যাচাই হয়েছে (ফেজ B ধাপ ৫)
 
 ## টুকরো ২৩ — কিওয়ার্ড স্কোরিং তিন জায়গায়
 - `scoreTool` (lib/tool-budget.js: intent স্কোর — নামে ৫, বর্ণনায় ১, পুরো নাম +২০),
   `searchToolCatalog` স্কোরিং (api.js:5039 — নামে ২, বর্ণনায় ১), আর কিওয়ার্ড
-  টেবিল (phase-c/keywords.json + matchKeywords) — তিনটেই “ইউজারের কথায় কোন টুল”
+  টেবিল (work/phase-c/keywords.json + matchKeywords) — তিনটেই “ইউজারের কথায় কোন টুল”
   বের করে, তিন রকম নিয়মে।
 - এক করতে হবে: একটাই কিওয়ার্ড টেবিল + একটাই ম্যাচার — dispatcher-এর ভেতরে।
   budget ranking আর lazy discovery তখন লাগে কি না, ফেজ D-র আগে ঠিক করতে হবে।
@@ -123,7 +123,7 @@
 
 ## টুকরো ২৪ — capability গেট দুই রকম
 - `allowsTools` (provider/tools.js) — row না থাকলে / NULL হলে `return true`
-  (unknown ⇒ allow)। `supportsCapability` (phase-b/model-registry.js) — fail-closed।
+  (unknown ⇒ allow)। `supportsCapability` (work/phase-b/model-registry.js) — fail-closed।
 - এক করতে হবে: একটাই গেট, fail-closed — `allowsTools`-কে `supportsCapability`-এর
   নিয়মে আনা।
 - অবস্থা: যাচাই হয়েছে (ফেজ C)
@@ -140,7 +140,7 @@
   শুধু mission-এ `multiAgent: true` বেশি (কেউ পড়ে না)। MCP `agent_mission`
   আলাদা পথে `executeMission` ডাকে।
 - এক করতে হবে: একটাই রাউট — `routeSingle` / `selectMissionAgents`
-  (phase-d/mission-router.js) — mission হলে `executeMission`, single হলে
+  (work/phase-d/mission-router.js) — mission হলে `executeMission`, single হলে
   `executeSingleAgent`, ফ্ল্যাগ দিয়ে নয়, রাউট দিয়ে।
 - অবস্থা: রেফারেন্সে এক করা হয়েছে (ফেজ D ধাপ ২) — `dispatchMessage` একটাই
   এন্ট্রি, mission → `executeMission`, chat → `executeSingle`, `multiAgent`
@@ -150,7 +150,7 @@
 - `crossVerifySingleAgent` (৩৫৮০৫) + `verifyGoalOutput` (executeSingleAgent-এ)
   + phase3-এর code-claim চেক (১৫২২৯–১৫৩৯৪) — তিনটেই “প্রমাণ আছে কি” দেখে,
   তিন রকম নিয়মে। সিঙ্গেল উত্তরে phase3-এর নিয়ম চলে না।
-- এক করতে হবে: একটাই `verifySingle` (phase-d/mission-router.js) — ৫ চেক +
+- এক করতে হবে: একটাই `verifySingle` (work/phase-d/mission-router.js) — ৫ চেক +
   code-claim ৩ চেক + leak, ≥০.৬ pass।
 - অবস্থা: রেফারেন্সে এক করা হয়েছে (ফেজ D ধাপ ১+২) — ধাপ ২-এর এক্সিকিউটর
   সিঙ্গেল পথে `verifySingle` আর মিশনের প্রতি উত্তরে `verifyCodeClaims`
@@ -161,7 +161,7 @@
   এজেন্ট N হলে সর্বোচ্চ 5N+2 মডেল কল (phase1 N + intent ১ + alignment N +
   proof N + debate N + challenge ≤N + re-proof ≤N + phase3 ১)। ৯ এজেন্টে ৪৭ কল।
 - এক করতে হবে: একটাই `DEFAULT_BUDGET` (maxAgents ৪, ১ রাউন্ড, সর্বোচ্চ ২২ কল)
-  + মিশন শুরুর আগে `checkMissionBudget` (phase-d/mission-router.js)।
+  + মিশন শুরুর আগে `checkMissionBudget` (work/phase-d/mission-router.js)।
 - অবস্থা: রেফারেন্সে এক করা হয়েছে (ফেজ D ধাপ ১+২) — ধাপ ২-এর এক্সিকিউটর
   প্রথম কলের আগেই বাজেট চেক করে, ০ কলে refuse করে; api.js-এ বসানো বাকি
 
@@ -176,7 +176,7 @@
 
 ## টুকরো ৩১ — তিন দরজা, এক পাইপলাইন — কিন্তু ইন্টারপ্রেটার রুটে নয়
 - `/api/input`, `/v1/chat/completions`, `/api/mission` — তিন এন্ট্রি, একটাই `handleMessage()` পাইপলাইন হওয়ার কথা; রিপোর নিজের পরিকল্পনাতেই লেখা (docs/PLAN-2026-11-24-A2Z.md)। তবু রাউটিং/ক্লাসিফাই api.js-এর ভেতরে — ইন্টারপ্রেটার (`modules/chat-interpreter.js`) শুধু মেসেজ প্যাক বানায়।
-- এক করতে হবে: একটাই `interpret` এন্ট্রি (phase-e/web-interpreter.js) — classify → route → delegate; রুট শুধু HTTP → msg অনুবাদ করবে।
+- এক করতে হবে: একটাই `interpret` এন্ট্রি (work/phase-e/web-interpreter.js) — classify → route → delegate; রুট শুধু HTTP → msg অনুবাদ করবে।
 - অবস্থা: রেফারেন্সে এক করা হয়েছে (ফেজ E ধাপ ১) — ৭৩ টেস্টে মাপা; api.js-এ বসানো বাকি
 
 ## টুকরো ৩২ — প্রজেক্ট working dir: ওয়েবে ধারণাটাই নেই
@@ -200,7 +200,7 @@
 - অবস্থা: নোট — সীমা ডকে লেখা আছে (ফেজ E ধাপ ২)
 
 ## টুকরো ২৯ — বিপজ্জনক-প্যাটার্ন তালিকা দুই জায়গায়
-- phase-c ডিসপ্যাচারের শেল deny তালিকা (টুল আর্গুমেন্ট স্ক্যান করে) আর phase-d
+- work/phase-c ডিসপ্যাচারের শেল deny তালিকা (টুল আর্গুমেন্ট স্ক্যান করে) আর work/phase-d
   ভেরিফায়ারের `DANGEROUS_CODE_RES` (মডেলের উত্তরের কোড স্ক্যান করে) — একই
   ধারণা, দুই তালিকা।
 - এক করতে হবে: একটাই শেয়ার deny তালিকা — ডিসপ্যাচার আর ভেরিফায়ার দুজনেই
@@ -219,8 +219,8 @@
 - অবস্থা: নোট — সীমা ফেজ F-র ডকে লেখা আছে
 
 ## টুকরো ৩৮ — ফেজ A-র ৯/৯ টেস্টের ফাইলই নেই
-- ফেজ A ধাপ ২-র ডকে লেখা "Node টেস্ট ৯/৯ PASS" — কিন্তু রিপোতে `phase-a/`-তে কোনো টেস্ট ফাইল নেই, কোথাও `test-ethics` নামে কিছু নেই। দাবিটা আর চালিয়ে যাচাই করা যায় না।
-- এক করতে হবে: `phase-a/ethics.js`-এর জন্য টেস্ট ফাইল লেখা (load/rulesFor/checkClaim/checkTool/checkSecrets — ডকে যা যা দাবি করা আছে), অথবা দাবিটা ডক থেকে সরানো। ফেজ F-র কাজ নয় বলে এখানে বানানো হয়নি।
+- ফেজ A ধাপ ২-র ডকে লেখা "Node টেস্ট ৯/৯ PASS" — কিন্তু রিপোতে `work/phase-a/`-তে কোনো টেস্ট ফাইল নেই, কোথাও `test-ethics` নামে কিছু নেই। দাবিটা আর চালিয়ে যাচাই করা যায় না।
+- এক করতে হবে: `work/phase-a/ethics.js`-এর জন্য টেস্ট ফাইল লেখা (load/rulesFor/checkClaim/checkTool/checkSecrets — ডকে যা যা দাবি করা আছে), অথবা দাবিটা ডক থেকে সরানো। ফেজ F-র কাজ নয় বলে এখানে বানানো হয়নি।
 - অবস্থা: নোট — ফেজ F-তে পুনঃযাচাইয়ের সময় ধরা পড়েছে
 
 ## টুকরো ৩৯ — স্কিল: পড়ার পথ আছে, লেখার পথ নেই
@@ -322,6 +322,17 @@
 - planner সর্ট করে, বিল্ডার বিশ্বাস করে — কেউ হাতে বানানো প্ল্যান দিলে (orderSubtasks না ডেকে) বিল্ডার ভুল ক্রমেই চালাবে। টেস্টে পিন করা আচরণ, কিন্তু একই নিয়মের দুই রূপ দুই জায়গায়।
 - এক করতে হবে: বিল্ড শুরুর আগে ক্রম যাচাই (orderSubtasks দিয়ে) বা build-এই সর্ট করা — এক জায়গায়।
 - অবস্থা: নোট — ফেজ K-তে ধরা পড়েছে
+
+## টুকরো ৫৯ — capability override: DB-র NULL-কে লুপে স্পষ্টভাবে allow করা
+- provider `chat()` DB-র `supports_tools` দেখে টুল ফেলে দেয় — NULL (unknown) মানে deny। আমাদের মডেলগুলোর `supports_tools` এখনো NULL, তাই টুল-লুপ (ফেজ L) `capabilities: {tools: true}` স্পষ্টভাবে পাঠায়।
+- যুক্তি ঠিক আছে (dispatcher টুল আমাদের নিজের একটাই নিয়ন্ত্রিত স্কিমা; লাইভ-গেট প্রমাণ করেছে served মডেল `tool_calls` দেয়) — কিন্তু নিয়মটা দুই জায়গায় ভাগ হয়ে গেল: DB বলে "অজানা ⇒ deny", লুপ বলে "এই ক্ষেত্রে allow"।
+- এক করতে হবে: প্রতি-মডেল capability প্রোব করে DB-তে লেখা (আসল `tool_calls` প্রমাণ থেকে `supports_tools` সেট করা) — তখন override-এর দরকার পড়বে না, একটাই সত্য থাকবে।
+- অবস্থা: নোট — ফেজ L-তে ধরা পড়েছে
+
+## টুকরো ৬০ — health ledger in-memory, রিস্টার্টে মুছে যায়
+- প্রোভাইডার health (up/down/cooldown) আর rate-limit স্টেট শুধু মেমরিতে — প্রসেস রিস্টার্ট হলে সব "unknown" হয়ে যায়, আগের ব্যর্থতার ইতিহাস হারায়।
+- এক করতে হবে: usage tracking (gap #২২) বানানোর সময় health DB-তে পারসিস্ট করা (provider_stats.last_error — পুরনো টেস্ট যা আশা করে) — একই টেবিলে ট্র্যাক আর health, দুটো সত্য নয়।
+- অবস্থা: নোট — ফেজ N-তে ধরা পড়েছে
 
 ## অপটিমাইজেশনের নীতি
 1. একটা কাজ, একটা ফাংশন, একটা জায়গা।

@@ -6,33 +6,40 @@
 // This REPLACES the old 19,053-line api.js monolith. The old file held
 // everything inline: env, routing, providers, agents, tools, memory,
 // syllabus, HTTP. This file holds almost nothing: it boots the modules
-// (phase-a..k + provider/ + lib/) and serves HTTP. If a module is correct,
+// (work/phase-a..k + provider/ + lib/) and serves HTTP. If a module is correct,
 // it is imported here; nothing that lives in a module stays here.
 //
 // Flow (the main stream, nothing else):
-//   user input -> routeSingle (phase-d) -> provider chat (provider/)
-//   -> verifySingle (phase-d) -> user. Mission input takes the mission
+//   user input -> routeSingle (work/phase-d) -> provider chat (provider/)
+//   -> tool loop (work/phase-l, when the model calls a tool) ->
+//   verifySingle (work/phase-d) -> user. Mission input takes the mission
 //   path: selectMissionAgents -> parallel calls -> debate/challenge ->
 //   combiner -> user. The Phase D executor itself is SYNCHRONOUS by
 //   design (its runAgent seam returns a string); a live server cannot
 //   call a network provider synchronously, so this entry drives the
 //   same router/verifier pieces ASYNCHRONOUSLY. The executor stays the
 //   reference for the sync path (tests); the entry is the async driver.
+//   Provider calls fall back (work/phase-n): every provider that serves
+//   the model is tried in priority order, skipping unhealthy and
+//   rate-limited ones.
 //
 // Boot log: every boot step prints one line — step, ok/fail, milliseconds.
 // A stuck boot stops at the step that failed, with the step name. That is
 // the log function the join asked for: start it, read the log, fix where
 // it sticks.
 //
-// [P0] NO AUTH in this version. /v1 serves without authentication,
-// exactly like the old api.js did. DO NOT expose this port to the
-// internet. Bind is loopback by default (BIND_HOST, lib/env.js).
+// [P0] AUTH (Phase M, gaps #120-123). /health and / are public; every
+// other route needs a Bearer session token or an x-api-key header.
+// On first boot (no users yet) an admin user is created and its key is
+// printed ONCE in the boot log — save it, it is never shown again.
+// Do not expose this port to the internet without a reverse proxy
+// (Caddy) in front of it. Bind is loopback by default (BIND_HOST).
 //
 // Env (single source of truth, lib/env.js DEFAULTS):
 //   PORT, BIND_HOST, DATA_DIR — server + data.
 //   <PROVIDER>_MODELS — models per provider, e.g. GROQ_MODELS,
 //     GEMINI_MODELS, OLLAMA_MODELS (comma-separated, parsed by
-//     phase-b/models-seed.js). No models in env = no models served,
+//     work/phase-b/models-seed.js). No models in env = no models served,
 //     and /v1 fails cleanly with model-not-found instead of guessing.
 //   <PROVIDER>_BASE, <PROVIDER>_API_KEY — provider endpoint + key,
 //     e.g. GROQ_BASE, GROQ_API_KEY (provider/defaults.js).
@@ -59,21 +66,34 @@ const http = require("http");
 const { DatabaseSync } = require("node:sqlite");
 
 const { loadProcessEnv, DEFAULTS } = require("./lib/env");
-const { boot } = require("./phase-b/boot-wiring");
-const { parseModelsEnv } = require("./phase-b/models-seed");
+const { boot } = require("./work/phase-b/boot-wiring");
+const { parseModelsEnv } = require("./work/phase-b/models-seed");
 const { listCustomNumbers } = require("./provider/custom");
-const { resolveModel } = require("./phase-b/model-registry");
+const { resolveModel } = require("./work/phase-b/model-registry");
 const { configForId, chat, setDatabase } = require("./provider/index");
 const {
   routeSingle,
   selectMissionAgents,
   verifySingle,
   verifyCodeClaims,
-} = require("./phase-d/mission-router");
+} = require("./work/phase-d/mission-router");
 const {
   MAX_DEBATE_ROUNDS,
   MAX_CHALLENGE_ROUNDS,
-} = require("./phase-d/mission-executor");
+} = require("./work/phase-d/mission-executor");
+// Phase C: one dispatcher tool per session (the model never sees the catalog).
+const { createSession, buildDispatcherTool, dispatch } = require("./work/phase-c/tool-dispatcher");
+// Phase L: the tool execution loop (P0 gap #23) + safe builtin tools.
+const {
+  createToolLoop,
+  createBuiltinExecutor,
+  BUILTIN_TOOLS,
+} = require("./work/phase-l/tool-loop");
+// Phase M: auth (P0 gaps #120-123) — users, api keys, sessions.
+const { createAuth } = require("./work/phase-m/auth");
+// Phase N: provider fallback + health ledger + rate-limit state (P1 gaps
+// #14, #15, #21, #77, #78, #127).
+const { createProviderHealth, resolveAllProviders } = require("./work/phase-n/provider-health");
 const { initNoteStore } = require("./note-store");
 
 const VERSION = require("./package.json").version;
@@ -120,6 +140,8 @@ const state = {
   personas: {},
   port: 0,
   host: "",
+  auth: null,
+  health: null,
 };
 
 function loadPersonas(personasDir) {
@@ -161,42 +183,111 @@ function resolveAgentModel(agentId) {
     return { ok: false, reason: "model-not-found", agentId, model: persona.modelReal };
   }
   const row = state.db
-    .prepare("SELECT provider, name, api_model FROM models WHERE name = ?")
+    .prepare("SELECT name, api_model FROM models WHERE name = ? AND enabled = 1")
     .get(resolved.model);
   if (!row) return { ok: false, reason: "model-not-in-db", agentId, model: resolved.model };
-  return { ok: true, agentId, model: row.name, apiModel: row.api_model || row.name, provider: row.provider };
+  // The provider is picked per attempt by callModel (phase-n fallback),
+  // not here: several providers can serve the same model name.
+  return { ok: true, agentId, model: row.name, apiModel: row.api_model || row.name };
 }
 
-// One provider call. Counts against the caller's budget, fails closed on
-// every missing piece (no model, no provider row, no config, empty answer).
-async function callModel(agentId, messages, counter) {
-  if (counter.callsUsed >= counter.maxCalls) {
-    return { ok: false, reason: "call-budget-exceeded", callsUsed: counter.callsUsed };
-  }
-  const resolved = resolveAgentModel(agentId);
-  if (!resolved.ok) return { ...resolved, callsUsed: counter.callsUsed };
-  const config = configForId(resolved.provider);
+// One provider attempt (a single HTTP call). Returns the thin shape
+// {ok, answer, tool_calls, provider, model, rate_limited} or
+// {ok:false, error, rate_limited}. A response with tool_calls and empty
+// content is valid — the tool loop (phase-l) runs it.
+async function callProviderOnce(agentId, resolved, candidate, messages, tools) {
+  const config = configForId(candidate.provider);
   const systemPrompt = loadAgentPrompt(agentId);
   let res;
   try {
     res = await chat({
       config,
       model: resolved.model,
-      apiModel: resolved.apiModel,
+      apiModel: candidate.apiModel || resolved.apiModel,
       messages: [{ role: "system", content: systemPrompt }, ...messages],
+      tools: tools && tools.length ? tools : undefined,
+      // The dispatcher tool is our own controlled schema, and the live
+      // gate (2026-11-30) proved the served model returns tool_calls.
+      // The DB supports_tools column is still NULL (unknown) for these
+      // models, so the capability is passed explicitly here; recording
+      // it from evidence per model is a follow-up (see PHASE-L doc).
+      capabilities: tools && tools.length ? { tools: true } : undefined,
     });
   } catch (e) {
-    return { ok: false, reason: e && e.message ? e.message : String(e), agentId, callsUsed: counter.callsUsed };
+    return { ok: false, error: e && e.message ? e.message : String(e), rate_limited: false };
   }
-  counter.callsUsed += 1;
   if (!res || !res.ok) {
-    return { ok: false, reason: (res && res.error) || "provider-failed", agentId, callsUsed: counter.callsUsed };
+    return {
+      ok: false,
+      error: (res && res.error) || "provider-failed",
+      rate_limited: !!(res && res.rate_limited),
+    };
   }
   const text = typeof res.content === "string" ? res.content : "";
-  if (!text.trim()) {
-    return { ok: false, reason: "empty-agent-answer", agentId, callsUsed: counter.callsUsed };
+  const toolCalls = Array.isArray(res.tool_calls) ? res.tool_calls : null;
+  if (!text.trim() && !toolCalls) {
+    return { ok: false, error: "empty-agent-answer", rate_limited: false };
   }
-  return { ok: true, answer: text, callsUsed: counter.callsUsed, provider: resolved.provider, model: resolved.model };
+  return {
+    ok: true,
+    answer: text,
+    tool_calls: toolCalls,
+    provider: candidate.provider,
+    model: resolved.model,
+    rate_limited: !!(res && res.rate_limited),
+  };
+}
+
+// One agent call, with provider fallback (phase-n). Tries every provider
+// that serves the resolved model, in priority order, skipping unhealthy
+// and rate-limited ones; a failure marks the provider down and moves on.
+// Counts against the caller's budget, fails closed on every missing
+// piece (no model, no provider row, no config, empty answer).
+async function callModel(agentId, messages, counter, tools) {
+  if (counter.callsUsed >= counter.maxCalls) {
+    return { ok: false, reason: "call-budget-exceeded", callsUsed: counter.callsUsed };
+  }
+  const resolved = resolveAgentModel(agentId);
+  if (!resolved.ok) return { ...resolved, callsUsed: counter.callsUsed };
+  const rows = state.db
+    .prepare(
+      "SELECT provider, name, api_model, priority FROM models WHERE name = ? AND enabled = 1"
+    )
+    .all(resolved.model);
+  const candidates = resolveAllProviders(rows);
+  if (candidates.length === 0) {
+    return { ok: false, reason: "model-not-served", agentId, callsUsed: counter.callsUsed };
+  }
+  const tried = new Set();
+  let lastError = "no-healthy-provider";
+  while (counter.callsUsed < counter.maxCalls) {
+    const cand = state.health.findNextProvider(candidates, tried);
+    if (!cand) break;
+    tried.add(cand.provider);
+    counter.callsUsed += 1;
+    const one = await callProviderOnce(agentId, resolved, cand, messages, tools);
+    if (one.ok) {
+      state.health.markSuccess(cand.provider);
+      return {
+        ok: true,
+        answer: one.answer,
+        tool_calls: one.tool_calls,
+        provider: cand.provider,
+        model: resolved.model,
+        callsUsed: counter.callsUsed,
+      };
+    }
+    lastError = one.error;
+    state.health.markFailure(cand.provider, one.error);
+    if (one.rate_limited) state.health.setRateLimited(cand.provider, 60000);
+  }
+  return {
+    ok: false,
+    reason: lastError,
+    agentId,
+    callsUsed: counter.callsUsed,
+    tried: Array.from(tried),
+  };
 }
 
 function lastUserInput(messages) {
@@ -218,8 +309,41 @@ async function handleChat(body) {
   if (!input) return { status: 400, body: { error: "no user message" } };
   const route = routeSingle(input, state.pool, { agentId: body.agentId });
   if (!route.ok) return { status: 400, body: { error: route.reason, agentId: route.agentId } };
-  const counter = { callsUsed: 0, maxCalls: 1 };
-  const called = await callModel(route.agentId, [{ role: "user", content: input }], counter);
+  const counter = { callsUsed: 0, maxCalls: 6 };
+  // The model sees ONE dispatcher tool (phase-c). When it calls a tool,
+  // the loop (phase-l) validates the call, runs it, and feeds the result
+  // back; when it does not call a tool, this is exactly one provider
+  // call, as before. Only safe builtins are offered here (get_time,
+  // calculate) — no privileged tools, no file access.
+  const session = createSession({ tools: BUILTIN_TOOLS, surface: "web-chat" });
+  const dispatcherTool = buildDispatcherTool(session);
+  let called;
+  if (dispatcherTool) {
+    const loop = createToolLoop({
+      chat: async (msgs, tools) => {
+        const r = await callModel(route.agentId, msgs, counter, tools);
+        return {
+          ok: r.ok,
+          content: r.answer || "",
+          tool_calls: r.tool_calls || null,
+          error: r.reason,
+        };
+      },
+      dispatch: (call) => dispatch(session, call),
+      execute: createBuiltinExecutor().execute,
+      maxIterations: 5,
+    });
+    const looped = await loop.run([{ role: "user", content: input }], [dispatcherTool]);
+    called = {
+      ok: looped.ok,
+      answer: looped.answer,
+      callsUsed: looped.callsUsed,
+      toolCalls: looped.toolCalls,
+      reason: looped.reason,
+    };
+  } else {
+    called = await callModel(route.agentId, [{ role: "user", content: input }], counter);
+  }
   if (!called.ok) {
     return { status: 503, body: { error: called.reason, agentId: route.agentId, callsUsed: called.callsUsed } };
   }
@@ -235,6 +359,7 @@ async function handleChat(body) {
       domain: route.domain,
       verification,
       callsUsed: counter.callsUsed,
+      toolCalls: called.toolCalls || undefined,
     },
   };
 }
@@ -356,40 +481,199 @@ function createServer() {
   return http.createServer((req, res) => {
     (async () => {
       const url = new URL(req.url || "/", "http://127.0.0.1");
+      // Public: liveness + discovery + the route that issues a session.
+      // Everything else needs a Bearer session token or an x-api-key
+      // header (Phase M). /api/admin/* additionally needs role "admin".
+      const isPublic =
+        (req.method === "GET" && (url.pathname === "/health" || url.pathname === "/")) ||
+        (req.method === "POST" && url.pathname === "/api/auth/verify");
+      let user = null;
+      if (!isPublic) {
+        const authed = state.auth.authenticate(req.headers);
+        if (!authed.ok) {
+          sendJson(res, 401, { error: "unauthorized", reason: authed.reason });
+          return;
+        }
+        user = authed.user;
+      }
+      const requireAdmin = () => {
+        if (!user || user.role !== "admin") {
+          sendJson(res, 403, { error: "forbidden", reason: "admin-role-required" });
+          return false;
+        }
+        return true;
+      };
+      const bodyOr400 = async () => {
+        try {
+          return await readBody(req);
+        } catch (e) {
+          sendJson(res, 400, { error: e.message });
+          return null;
+        }
+      };
+
       if (req.method === "GET" && url.pathname === "/health") {
         sendJson(res, 200, {
           ok: true, version: VERSION, port: state.port,
           servedModels: state.served.length, agents: state.pool.length,
+          providers: state.health.healthReport().providers,
         });
         return;
       }
       if (req.method === "GET" && url.pathname === "/") {
         sendJson(res, 200, {
           ok: true, server: "ZombieCoder", version: VERSION,
-          endpoints: ["GET /health", "POST /v1/chat/completions", "POST /v1/mission"],
+          endpoints: [
+            "GET /health", "GET /api/version",
+            "GET /v1/models", "GET /api/v0/models", "GET /api/v1/models",
+            "POST /v1/chat/completions", "POST /v1/mission", "POST /api/mission",
+            "POST /api/auth/verify", "POST /api/auth/session", "POST /api/auth/logout",
+            "GET /api/admin/users", "POST /api/admin/users",
+            "GET /api/rate-limit", "POST /api/rate-limit/reset", "GET /api/admin/rate-limits",
+          ],
+        });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/version") {
+        sendJson(res, 200, { server: "ZombieCoder", version: VERSION, apiVersion: "v1" });
+        return;
+      }
+      if (
+        req.method === "GET" &&
+        (url.pathname === "/v1/models" || url.pathname === "/api/v0/models" || url.pathname === "/api/v1/models")
+      ) {
+        const rows = state.db
+          .prepare("SELECT provider, name, api_model FROM models WHERE enabled = 1 ORDER BY priority ASC, provider ASC")
+          .all();
+        sendJson(res, 200, {
+          object: "list",
+          data: rows.map((r) => ({
+            id: r.name,
+            object: "model",
+            owned_by: r.provider,
+            api_model: r.api_model || r.name,
+          })),
+        });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/auth/verify") {
+        const body = await bodyOr400();
+        if (body === null) return;
+        const checked = state.auth.verifyApiKey(body.api_key);
+        if (!checked.ok) {
+          sendJson(res, 401, { error: "unauthorized", reason: checked.reason });
+          return;
+        }
+        const sess = state.auth.issueSession(checked.user.id);
+        if (!sess.ok) {
+          sendJson(res, 401, { error: "unauthorized", reason: sess.reason });
+          return;
+        }
+        sendJson(res, 200, {
+          ok: true,
+          token: sess.token,
+          expiresAt: sess.expiresAt,
+          user: { id: checked.user.id, name: checked.user.name, role: checked.user.role },
+        });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/auth/session") {
+        sendJson(res, 200, {
+          ok: true,
+          user: { id: user.id, name: user.name, role: user.role },
+        });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/auth/logout") {
+        const creds = state.auth.readAuth(req.headers);
+        if (creds.token) state.auth.revokeSession(creds.token);
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/admin/users") {
+        if (!requireAdmin()) return;
+        sendJson(res, 200, { ok: true, users: state.auth.listUsers() });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/admin/users") {
+        if (!requireAdmin()) return;
+        const body = await bodyOr400();
+        if (body === null) return;
+        const created = state.auth.createUser({ name: body.name, role: body.role });
+        if (!created.ok) {
+          sendJson(res, 400, { error: created.reason });
+          return;
+        }
+        sendJson(res, 201, { ok: true, user: created.user, apiKey: created.apiKey });
+        return;
+      }
+      const userIdMatch = /^\/api\/admin\/users\/([^/]+)$/.exec(url.pathname);
+      if (userIdMatch && (req.method === "PUT" || req.method === "DELETE")) {
+        if (!requireAdmin()) return;
+        const id = decodeURIComponent(userIdMatch[1]);
+        if (req.method === "DELETE") {
+          const deleted = state.auth.deleteUser(id);
+          if (!deleted.ok) {
+            sendJson(res, 404, { error: deleted.reason });
+            return;
+          }
+          sendJson(res, 200, { ok: true });
+          return;
+        }
+        const body = await bodyOr400();
+        if (body === null) return;
+        const updated = state.auth.updateUser(id, {
+          name: body.name,
+          role: body.role,
+          enabled: body.enabled,
+        });
+        if (!updated.ok) {
+          sendJson(res, 404, { error: updated.reason });
+          return;
+        }
+        sendJson(res, 200, { ok: true, user: updated.user });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/rate-limit") {
+        const report = state.health.healthReport();
+        sendJson(res, 200, {
+          ok: true,
+          at: report.at,
+          providers: report.providers,
+          rateLimits: state.health.rateLimitReport(),
+        });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/rate-limit/reset") {
+        if (!requireAdmin()) return;
+        state.health.resetRateLimits();
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/admin/rate-limits") {
+        if (!requireAdmin()) return;
+        const report = state.health.healthReport();
+        sendJson(res, 200, {
+          ok: true,
+          at: report.at,
+          providers: report.providers,
+          rateLimits: state.health.rateLimitReport(),
         });
         return;
       }
       if (req.method === "POST" && url.pathname === "/v1/chat/completions") {
-        let body;
-        try {
-          body = await readBody(req);
-        } catch (e) {
-          sendJson(res, 400, { error: e.message });
-          return;
-        }
+        const body = await bodyOr400();
+        if (body === null) return;
         const out = await handleChat(body || {});
         sendJson(res, out.status, out.body);
         return;
       }
-      if (req.method === "POST" && url.pathname === "/v1/mission") {
-        let body;
-        try {
-          body = await readBody(req);
-        } catch (e) {
-          sendJson(res, 400, { error: e.message });
-          return;
-        }
+      if (
+        req.method === "POST" &&
+        (url.pathname === "/v1/mission" || url.pathname === "/api/mission")
+      ) {
+        const body = await bodyOr400();
+        if (body === null) return;
         const out = await handleMission(body || {});
         sendJson(res, out.status, out.body);
         return;
@@ -426,10 +710,10 @@ async function main() {
       : path.join(APP_ROOT, "data");
     paths.dataDir = dataDir;
     paths.dbPath = path.join(dataDir, "models.db");
-    paths.schemaPath = path.join(APP_ROOT, "phase-a", "db-schema.sql");
+    paths.schemaPath = path.join(APP_ROOT, "work", "phase-a", "db-schema.sql");
     paths.agentsDir = path.join(APP_ROOT, "agent");
-    paths.personasDir = path.join(APP_ROOT, "phase-a", "personas");
-    paths.ethicsPath = path.join(APP_ROOT, "phase-a", "ethics-rules.json");
+    paths.personasDir = path.join(APP_ROOT, "work", "phase-a", "personas");
+    paths.ethicsPath = path.join(APP_ROOT, "work", "phase-a", "ethics-rules.json");
     for (const p of [paths.schemaPath, paths.ethicsPath]) {
       if (!fs.existsSync(p)) throw new Error("missing file: " + p);
     }
@@ -492,6 +776,24 @@ async function main() {
     return "note-store ready";
   });
 
+  bootStep("auth", () => {
+    state.auth = createAuth({ db: state.db });
+    const seeded = state.auth.seedAdminUser();
+    if (seeded.created) {
+      // First boot only: the admin key is shown once, here, and never
+      // again. It is stored as a hash; the plaintext exists nowhere else.
+      console.log("[BOOT] auth        admin user created — SAVE THIS KEY, it is shown once:");
+      console.log("[BOOT] auth        ADMIN_API_KEY=" + seeded.apiKey);
+      return "admin user created (key printed once above)";
+    }
+    return "users present";
+  });
+
+  bootStep("health", () => {
+    state.health = createProviderHealth({});
+    return "provider health ledger ready";
+  });
+
   bootStep("pool", () => {
     const loaded = loadPersonas(paths.personasDir);
     state.pool = loaded.pool;
@@ -511,7 +813,7 @@ async function main() {
   });
   bootLog("listen", "ok", "http://" + state.host + ":" + state.port +
     " — GET /health, POST /v1/chat/completions, POST /v1/mission", Date.now() - t0);
-  console.warn("[BOOT] WARNING: no auth in this version — do not expose this port to the internet (P0).");
+  console.log("[BOOT] auth: on — /health and / are public; all other routes need a Bearer session or x-api-key.");
   return server;
 }
 

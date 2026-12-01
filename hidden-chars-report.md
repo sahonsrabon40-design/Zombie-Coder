@@ -1,6 +1,32 @@
 # Hidden-chars report — text read only, no code run
 
 
+## data/models.db
+
+- unreadable — line 0 — 'utf-8' codec can't decode byte 0x95 in position 98: invalid start byte
+
+## document/zombiebd-docs/AUDIT-APIJS-2026-11-23.md
+
+- variation-selector — line 244 — U+FE0F
+- variation-selector — line 246 — U+FE0F
+- variation-selector — line 253 — U+FE0F
+- variation-selector — line 258 — U+FE0F
+- variation-selector — line 264 — U+FE0F
+- variation-selector — line 269 — U+FE0F
+
+## document/zombiebd-docs/AUDIT-PROVIDERS-2026-11-19.md
+
+- homoglyph? — line 122 — е = Cyrillic e
+- homoglyph? — line 122 — с = Cyrillic c
+
+## document/zombiebd-docs/RUNBOOK-OPTIMIZATION-2026-11-19.md
+
+- variation-selector — line 1046 — U+FE0F
+
+## skills/skills.db
+
+- unreadable — line 0 — 'utf-8' codec can't decode byte 0xdc in position 31: invalid continuation byte
+
 ## tools/check-hidden-chars.py
 
 - homoglyph? — line 10 — а = Cyrillic a (looks like Latin a)
@@ -29,7 +55,7 @@
 - homoglyph? — line 31 — Χ = Greek X
 
 ## Result
-- files: 122
-- suspects: 24
+- files: 392
+- suspects: 35
 
 - Decide each line above by reading it yourself — do not auto-delete.

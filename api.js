@@ -72,7 +72,7 @@ const { listCustomNumbers } = require("./provider/custom");
 const { resolveModel } = require("./provider/models/model-registry");
 const { checkLeak, stripRealNames } = require("./provider/models/model-mask");
 const { hasLeak } = require("./modules/client-trust/client-trust");
-const { configForId, chat, setDatabase } = require("./provider/index");
+const { configForId, chat, chatStream, setDatabase } = require("./provider/index");
 const {
   routeSingle,
   selectMissionAgents,
@@ -97,9 +97,12 @@ const { createAuth } = require("./modules/auth/auth");
 // #14, #15, #21, #77, #78, #127).
 const { createProviderHealth, resolveAllProviders } = require("./provider/provider-health/provider-health");
 const { initNoteStore } = require("./lib/note-store");
-// Phase O: API integration — wires the present-not-wired modules into the
-// thin entry (read-only GET routes + POST /api/normalize). Each route calls
-// a module that already exists; nothing new is invented here.
+// Phase P: streaming SSE + POST routes. The modules already exist; these
+// requires only wire them into the thin entry.
+const { antiDoteMonitor } = require("./modules/anti-dote");
+const { ensureServerWorkspace, registerWorkspace } = require("./modules/workspace-adapter");
+const { ensureSyllabus } = require("./modules/syllabus");
+const { interpret: interpretWebInput, WEB_CHANNEL, WebSurfaceError } = require("./modules/web/web-interpreter");
 const { compactSystemInfo } = require("./lib/system-info");
 const { getIdentity } = require("./modules/system-identity");
 const { getDomainConfig, detectDomain } = require("./lib/domain-config");
@@ -360,16 +363,24 @@ function resolveAgentModel(agentId) {
 // {ok, answer, tool_calls, provider, model, rate_limited} or
 // {ok:false, error, rate_limited}. A response with tool_calls and empty
 // content is valid — the tool loop (tool-loop) runs it.
-async function callProviderOnce(agentId, resolved, candidate, messages, tools) {
+async function callProviderOnce(agentId, resolved, candidate, messages, tools, opts) {
   const config = configForId(candidate.provider);
-  const systemPrompt = loadAgentPrompt(agentId);
+  // opts.systemPrompt === null means "the caller built the messages
+  // (system prompt included)" — do not prepend the agent persona
+  // (Phase P: the web interpreter builds its own system prompt).
+  const systemPrompt = opts && opts.systemPrompt !== undefined
+    ? opts.systemPrompt
+    : loadAgentPrompt(agentId);
+  const outMessages = systemPrompt === null
+    ? messages
+    : [{ role: "system", content: systemPrompt }, ...messages];
   let res;
   try {
     res = await chat({
       config,
       model: resolved.model,
       apiModel: candidate.apiModel || resolved.apiModel,
-      messages: [{ role: "system", content: systemPrompt }, ...messages],
+      messages: outMessages,
       tools: tools && tools.length ? tools : undefined,
       // The dispatcher tool is our own controlled schema, and the live
       // gate (2026-11-30) proved the served model returns tool_calls.
@@ -408,7 +419,7 @@ async function callProviderOnce(agentId, resolved, candidate, messages, tools) {
 // and rate-limited ones; a failure marks the provider down and moves on.
 // Counts against the caller's budget, fails closed on every missing
 // piece (no model, no provider row, no config, empty answer).
-async function callModel(agentId, messages, counter, tools) {
+async function callModel(agentId, messages, counter, tools, opts) {
   if (counter.callsUsed >= counter.maxCalls) {
     return { ok: false, reason: "call-budget-exceeded", callsUsed: counter.callsUsed };
   }
@@ -430,7 +441,7 @@ async function callModel(agentId, messages, counter, tools) {
     if (!cand) break;
     tried.add(cand.provider);
     counter.callsUsed += 1;
-    const one = await callProviderOnce(agentId, resolved, cand, messages, tools);
+    const one = await callProviderOnce(agentId, resolved, cand, messages, tools, opts);
     if (one.ok) {
       state.health.markSuccess(cand.provider);
       return {
@@ -440,6 +451,145 @@ async function callModel(agentId, messages, counter, tools) {
         provider: cand.provider,
         model: resolved.model,
         callsUsed: counter.callsUsed,
+      };
+    }
+    lastError = one.error;
+    state.health.markFailure(cand.provider, one.error);
+    if (one.rate_limited) state.health.setRateLimited(cand.provider, 60000);
+  }
+  return {
+    ok: false,
+    reason: publicReason(lastError),
+    agentId,
+    callsUsed: counter.callsUsed,
+    tried: Array.from(tried),
+  };
+}
+
+// One provider attempt, streaming (Phase P). Like callProviderOnce, but the
+// provider's tokens are forwarded to onToken as they arrive. Returns the
+// same thin shape, plus tokensSent (whether any token reached the client).
+async function callProviderStreamOnce(agentId, resolved, candidate, messages, tools, onToken, opts) {
+  const config = configForId(candidate.provider);
+  // Same systemPrompt rule as callProviderOnce (Phase P): null means the
+  // caller built the messages (web interpreter); otherwise the persona.
+  const systemPrompt = opts && opts.systemPrompt !== undefined
+    ? opts.systemPrompt
+    : loadAgentPrompt(agentId);
+  const outMessages = systemPrompt === null
+    ? messages
+    : [{ role: "system", content: systemPrompt }, ...messages];
+  let tokensSent = false;
+  // Holdback for the leak strip (Step 3, M5): a real model name can span
+  // tokens, so the last HOLD chars are never sent until the stream ends
+  // (then the final strip runs). Without this, a name split across two
+  // tokens would leak mid-stream. HOLD must exceed the longest real name.
+  const HOLD = 80;
+  let held = "";
+  const map = realToAliasMap();
+  const emit = (text) => {
+    held += text;
+    const cleaned = stripRealNames(held, map);
+    const send = cleaned.slice(0, Math.max(0, cleaned.length - HOLD));
+    held = cleaned.slice(Math.max(0, cleaned.length - HOLD));
+    if (send) { tokensSent = true; onToken(send); }
+  };
+  const flush = () => {
+    const cleaned = stripRealNames(held, map);
+    if (cleaned) { tokensSent = true; onToken(cleaned); }
+    held = "";
+  };
+  let res;
+  try {
+    res = await chatStream({
+      config,
+      model: resolved.model,
+      apiModel: candidate.apiModel || resolved.apiModel,
+      messages: outMessages,
+      tools: tools && tools.length ? tools : undefined,
+      capabilities: tools && tools.length ? { tools: true } : undefined,
+    }, (chunk) => {
+      const delta = chunk && chunk.choices && chunk.choices[0] && chunk.choices[0].delta;
+      if (delta && typeof delta.content === "string" && delta.content) emit(delta.content);
+      // Tool calls are not streamed as tokens (the loop runs them
+      // server-side); they arrive in the terminal result.
+    });
+  } catch (e) {
+    return { ok: false, error: e && e.message ? e.message : String(e), rate_limited: false, tokensSent };
+  }
+  if (!res || !res.ok) {
+    return {
+      ok: false,
+      error: (res && res.error) || "provider-failed",
+      rate_limited: !!(res && res.rate_limited),
+      tokensSent,
+    };
+  }
+  const text = typeof res.content === "string" ? res.content : "";
+  const toolCalls = Array.isArray(res.tool_calls) ? res.tool_calls : null;
+  if (!text.trim() && !toolCalls) {
+    return { ok: false, error: "empty-agent-answer", rate_limited: false, tokensSent };
+  }
+  // The full answer is the accumulated content (sanitized); the streamed
+  // tokens were the same text (held back + flushed). Flush the holdback.
+  flush();
+  return {
+    ok: true,
+    answer: stripRealNames(text, map),
+    tool_calls: toolCalls,
+    provider: candidate.provider,
+    model: resolved.model,
+    rate_limited: !!(res && res.rate_limited),
+    tokensSent,
+  };
+}
+
+// One agent call, streaming (Phase P). Like callModel, but the provider's
+// tokens reach onToken as they arrive. Fallback only happens BEFORE any
+// token is sent — once tokens flow, a failure ends the stream (the client
+// already saw the tokens, so a second provider's tokens would mix in).
+async function callModelStream(agentId, messages, counter, tools, onToken, opts) {
+  if (counter.callsUsed >= counter.maxCalls) {
+    return { ok: false, reason: "call-budget-exceeded", callsUsed: counter.callsUsed };
+  }
+  const resolved = resolveAgentModel(agentId);
+  if (!resolved.ok) return { ...resolved, callsUsed: counter.callsUsed };
+  const rows = state.db
+    .prepare(
+      "SELECT provider, name, api_model, priority FROM models WHERE name = ? AND enabled = 1"
+    )
+    .all(resolved.model);
+  const candidates = resolveAllProviders(rows);
+  if (candidates.length === 0) {
+    return { ok: false, reason: "model-not-served", agentId, callsUsed: counter.callsUsed };
+  }
+  const tried = new Set();
+  let lastError = "no-healthy-provider";
+  while (counter.callsUsed < counter.maxCalls) {
+    const cand = state.health.findNextProvider(candidates, tried);
+    if (!cand) break;
+    tried.add(cand.provider);
+    counter.callsUsed += 1;
+    const one = await callProviderStreamOnce(agentId, resolved, cand, messages, tools, onToken, opts);
+    if (one.ok) {
+      state.health.markSuccess(cand.provider);
+      return {
+        ok: true,
+        answer: one.answer,
+        tool_calls: one.tool_calls,
+        provider: cand.provider,
+        model: resolved.model,
+        callsUsed: counter.callsUsed,
+      };
+    }
+    if (one.tokensSent) {
+      return {
+        ok: false,
+        reason: publicReason(one.error),
+        agentId,
+        callsUsed: counter.callsUsed,
+        tried: Array.from(tried),
+        tokensSent: true,
       };
     }
     lastError = one.error;
@@ -467,13 +617,18 @@ function lastUserInput(messages) {
 }
 
 // ─── Async drivers (the sync executor's logic, driven asynchronously) ──
-async function handleChat(body) {
+// The shared chat core (Phase P): route the input, run the tool loop with
+// the given chat factory, return the loop result. Both the JSON path
+// (handleChat) and the SSE path (handleChatStream) use it, so the routing
+// and the loop are written once. makeChat(agentId, counter) returns the
+// loop's chat function: async (msgs, tools) => {ok, content, tool_calls, error}.
+async function runChatLoop(body, makeChat) {
   const messages = Array.isArray(body.messages) ? body.messages : null;
-  if (!messages) return { status: 400, body: { error: "messages must be an array" } };
+  if (!messages) return { ok: false, status: 400, error: "messages must be an array" };
   const input = lastUserInput(messages);
-  if (!input) return { status: 400, body: { error: "no user message" } };
+  if (!input) return { ok: false, status: 400, error: "no user message" };
   const route = routeSingle(input, state.pool, { agentId: body.agentId });
-  if (!route.ok) return { status: 400, body: { error: route.reason, agentId: route.agentId } };
+  if (!route.ok) return { ok: false, status: 400, error: route.reason, agentId: route.agentId };
   const counter = { callsUsed: 0, maxCalls: 6 };
   // The model sees ONE dispatcher tool (tool-dispatcher). When it calls a tool,
   // the loop (tool-loop) validates the call, runs it, and feeds the result
@@ -482,18 +637,11 @@ async function handleChat(body) {
   // calculate) — no privileged tools, no file access.
   const session = createSession({ tools: BUILTIN_TOOLS, surface: "web-chat" });
   const dispatcherTool = buildDispatcherTool(session);
+  const chatFn = makeChat(route.agentId, counter);
   let called;
   if (dispatcherTool) {
     const loop = createToolLoop({
-      chat: async (msgs, tools) => {
-        const r = await callModel(route.agentId, msgs, counter, tools);
-        return {
-          ok: r.ok,
-          content: r.answer || "",
-          tool_calls: r.tool_calls || null,
-          error: r.reason,
-        };
-      },
+      chat: chatFn,
       dispatch: (call) => dispatch(session, call),
       execute: createBuiltinExecutor().execute,
       maxIterations: 5,
@@ -507,30 +655,169 @@ async function handleChat(body) {
       reason: looped.reason,
     };
   } else {
-    called = await callModel(route.agentId, [{ role: "user", content: input }], counter);
+    const one = await chatFn([{ role: "user", content: input }], undefined);
+    called = {
+      ok: one.ok,
+      answer: one.content || "",
+      callsUsed: counter.callsUsed,
+      toolCalls: one.tool_calls || null,
+      reason: one.error,
+    };
   }
   if (!called.ok) {
-    return { status: 503, body: { error: called.reason, agentId: route.agentId, callsUsed: called.callsUsed } };
+    return { ok: false, status: 503, error: called.reason, agentId: route.agentId, callsUsed: called.callsUsed };
   }
+  return {
+    ok: true,
+    answer: called.answer,
+    callsUsed: counter.callsUsed,
+    toolCalls: called.toolCalls || undefined,
+    agentId: route.agentId,
+    domain: route.domain,
+  };
+}
+
+async function handleChat(body) {
+  const out = await runChatLoop(body, (agentId, counter) => async (msgs, tools) => {
+    const r = await callModel(agentId, msgs, counter, tools);
+    return {
+      ok: r.ok,
+      content: r.answer || "",
+      tool_calls: r.tool_calls || null,
+      error: r.reason,
+    };
+  });
+  if (!out.ok) {
+    return { status: out.status, body: { error: out.error, agentId: out.agentId, callsUsed: out.callsUsed } };
+  }
+  const input = lastUserInput(body.messages);
   // The answer is stripped of real model names before it leaves (gap: M5),
   // and the model field is the alias, never the real name (gap: L4 — the
   // non-loop path returned called.model, which is the real name).
-  const answer = sanitizeAnswer(called.answer);
+  const answer = sanitizeAnswer(out.answer);
   const verification = verifySingle(answer, input, realModelNames());
   return {
     status: 200,
     body: {
       id: "chatcmpl-thin-" + Date.now().toString(36),
       object: "chat.completion",
-      model: agentAlias(route.agentId),
+      model: agentAlias(out.agentId),
       choices: [{ index: 0, message: { role: "assistant", content: answer }, finish_reason: "stop" }],
-      agentId: route.agentId,
-      domain: route.domain,
+      agentId: out.agentId,
+      domain: out.domain,
       verification,
-      callsUsed: counter.callsUsed,
-      toolCalls: called.toolCalls || undefined,
+      callsUsed: out.callsUsed,
+      toolCalls: out.toolCalls || undefined,
     },
   };
+}
+
+// Streaming chat (Phase P, SSE). Writes OpenAI-compatible chunks as the
+// tokens arrive, then a verification event, a final chunk and [DONE].
+// The verification runs on the full answer (after the loop), so it is
+// reported at the end — streaming cannot wait for it, but the client is
+// told whether the answer passed. A provider failure ends the stream with
+// an error event (no [DONE]).
+async function handleChatStream(body, res) {
+  res.writeHead(200, {
+    "content-type": "text/event-stream",
+    "cache-control": "no-cache",
+    connection: "keep-alive",
+    "x-accel-buffering": "no",
+  });
+  const id = "chatcmpl-thin-" + Date.now().toString(36);
+  const created = Math.floor(Date.now() / 1000);
+  let alias = null;
+  let sentRole = false;
+  const writeChunk = (content) => {
+    const delta = sentRole ? { content } : { role: "assistant", content };
+    sentRole = true;
+    res.write("data: " + JSON.stringify({
+      id, object: "chat.completion.chunk", created,
+      model: alias,
+      choices: [{ index: 0, delta, finish_reason: null }],
+    }) + "\n\n");
+  };
+  const out = await runChatLoop(body, (agentId, counter) => {
+    alias = agentAlias(agentId);
+    return async (msgs, tools) => {
+      const r = await callModelStream(agentId, msgs, counter, tools, writeChunk);
+      return {
+        ok: r.ok,
+        content: r.answer || "",
+        tool_calls: r.tool_calls || null,
+        error: r.reason,
+      };
+    };
+  }).catch((e) => {
+    // A throw mid-stream must still end the response (never hang the
+    // client on an open SSE connection).
+    return { ok: false, error: "provider-failed", _thrown: e };
+  });
+  if (!out.ok) {
+    res.write("event: error\ndata: " + JSON.stringify({ error: out.error }) + "\n\n");
+    res.end();
+    return;
+  }
+  const input = lastUserInput(body.messages);
+  const answer = sanitizeAnswer(out.answer);
+  const verification = verifySingle(answer, input, realModelNames());
+  // The verification is a named event (not part of the OpenAI chunk
+  // shape) — a client that does not understand it ignores it.
+  res.write("event: verification\ndata: " + JSON.stringify(verification) + "\n\n");
+  res.write("data: " + JSON.stringify({
+    id, object: "chat.completion.chunk", created,
+    model: alias,
+    choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+  }) + "\n\n");
+  res.write("data: [DONE]\n\n");
+  res.end();
+}
+
+// The web interpreter's chat delegate (Phase P): one model call with the
+// interpreter's messages (its system prompt is already built in, so no
+// persona is prepended — opts.systemPrompt === null). Throws the
+// provider's fixed reason on failure, so the route can map it to a 503.
+async function webChatReply({ messages }) {
+  const input = lastUserInput(messages);
+  const route = routeSingle(input || "", state.pool, {});
+  if (!route.ok) throw new Error(route.reason);
+  const counter = { callsUsed: 0, maxCalls: 6 };
+  const r = await callModel(route.agentId, messages, counter, undefined, { systemPrompt: null });
+  if (!r.ok) throw new Error(r.reason);
+  return { reply: sanitizeAnswer(r.answer) };
+}
+
+// The web interpreter's streamChat delegate (Phase P): an async iterable
+// of token strings, fed by callModelStream. A queue + poll bridges the
+// callback (onToken) and the async iterator; the interpreter frames the
+// tokens (frameStream) and the route writes them as SSE.
+async function* streamWebTokens({ messages }) {
+  const input = lastUserInput(messages);
+  const route = routeSingle(input || "", state.pool, {});
+  if (!route.ok) throw new Error(route.reason);
+  const counter = { callsUsed: 0, maxCalls: 6 };
+  const queue = [];
+  let done = false;
+  let failure = null;
+  const run = (async () => {
+    try {
+      const r = await callModelStream(
+        route.agentId, messages, counter, undefined,
+        (token) => { queue.push(token); },
+        { systemPrompt: null },
+      );
+      if (!r.ok) failure = new Error(r.reason);
+    } catch (e) { failure = e; }
+    done = true;
+  })();
+  while (!done || queue.length > 0) {
+    if (queue.length > 0) { yield queue.shift(); continue; }
+    if (done) break;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  await run;
+  if (failure) throw failure;
 }
 
 async function handleMission(body) {
@@ -859,6 +1146,12 @@ function createServer() {
       if (req.method === "POST" && url.pathname === "/v1/chat/completions") {
         const body = await bodyOr400();
         if (body === null) return;
+        // Phase P: stream:true gets an SSE stream (handleChatStream writes
+        // it and ends the response); anything else gets the JSON reply.
+        if (body && body.stream === true) {
+          await handleChatStream(body, res);
+          return;
+        }
         const out = await handleChat(body || {});
         sendJson(res, out.status, out.body);
         return;
@@ -1093,6 +1386,175 @@ function createServer() {
         sendJson(res, 200, normalize(body.raw, { dialect: body.dialect, provider: body.provider }));
         return;
       }
+      // ── Phase P: POST routes (wiring — the modules already exist).
+      if (req.method === "POST" && url.pathname === "/api/mcp-remote/sync") {
+        // Re-read the external MCP sources (servers.json + URLs) and
+        // reconnect. The same loadAll() boot calls when configured.
+        const loaded = await externalMcp.loadAll();
+        sendJson(res, 200, { ok: true, servers: Array.isArray(loaded) ? loaded : [] });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/set-working-dir") {
+        const body = await bodyOr400();
+        if (body === null) return;
+        // The dir comes from a project slug (resolved under the projects
+        // root) or an absolute path — and an absolute path must stay under
+        // the projects root (the origin gate: a client must not bind a
+        // session to an arbitrary server folder).
+        let dir = null;
+        if (body.project) {
+          dir = await resolveProjectDir(body.project);
+          if (!dir) {
+            sendJson(res, 404, { error: "project-not-found", hint: "pass project=<slug> of an existing project" });
+            return;
+          }
+        } else if (body.workingDir) {
+          const root = state.projectsRoot || "";
+          const resolved = path.resolve(String(body.workingDir));
+          if (!root || (resolved !== root && !resolved.startsWith(root + path.sep))) {
+            sendJson(res, 403, { error: "working-dir-outside-projects" });
+            return;
+          }
+          dir = resolved;
+        } else {
+          sendJson(res, 400, { error: "project or workingDir is required" });
+          return;
+        }
+        const session = state.sessions.ensureSessionForDir({
+          workingDir: dir,
+          sessionId: body.sessionId || undefined,
+          clientId: user.id,
+          editor: "api",
+          ip: req.socket && req.socket.remoteAddress ? req.socket.remoteAddress : "",
+        });
+        sendJson(res, 200, { ok: true, session: stripSession(session) });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/v1/anti-dote") {
+        const body = await bodyOr400();
+        if (body === null) return;
+        const input = typeof body.input === "string" ? body.input : lastUserInput(body.messages);
+        if (!input || !input.trim()) {
+          sendJson(res, 400, { error: "no mission input" });
+          return;
+        }
+        // The monitor runs the mission and verifies it against the goal
+        // contract (monitoring mode: it never blocks the mission).
+        const result = await antiDoteMonitor(async (text, opts) => {
+          const out = await handleMission({ input: text, budget: opts && opts.budget });
+          return { ...out.body, success: out.status === 200 };
+        }, input, { budget: body.budget });
+        sendJson(res, 200, result);
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/workspace") {
+        const body = await bodyOr400();
+        if (body === null) return;
+        const root = state.projectsRoot || "";
+        const resolved = path.resolve(String(body.path || ""));
+        if (!body.path || !root || (resolved !== root && !resolved.startsWith(root + path.sep))) {
+          sendJson(res, 403, { error: "workspace-outside-projects" });
+          return;
+        }
+        const ensured = ensureServerWorkspace(resolved);
+        const id = registerWorkspace(resolved);
+        // The returned paths are absolute server paths (a leak), so only
+        // the workspace name + the created count leave the server.
+        sendJson(res, 200, {
+          ok: true,
+          workspace: path.basename(resolved),
+          id,
+          created: Array.isArray(ensured.created) ? ensured.created.length : 0,
+          seeded: ensured.seeded,
+        });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/syllabus") {
+        const body = await bodyOr400();
+        if (body === null) return;
+        const dir = await resolveProjectDir(body.project);
+        if (!dir) {
+          sendJson(res, 404, { error: "project-not-found", hint: "pass project=<slug> of an existing project" });
+          return;
+        }
+        const ensured = ensureSyllabus(dir, { agents: state.pool });
+        sendJson(res, 200, {
+          ok: true,
+          project: body.project,
+          created: ensured.created,
+          syllabus: readSyllabus(dir),
+        });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/input") {
+        const body = await bodyOr400();
+        if (body === null) return;
+        const input = typeof body.input === "string" ? body.input : "";
+        if (!input.trim()) {
+          sendJson(res, 400, { error: "input is required" });
+          return;
+        }
+        // The web interpreter classifies the input and routes it to a
+        // delegate (chat / project_create / stream). Web search has no
+        // adapter (gap #46), so runWebSearch reports "no web search
+        // adapter" instead of failing — the reply still arrives.
+        let out;
+        try {
+          out = await interpretWebInput({
+            channel: WEB_CHANNEL,
+            input,
+            history: body.history,
+            system: body.system,
+            tools: body.tools,
+            stream: body.stream === true,
+            delegates: {
+              createProject: (spec) => state.workingDir.createProject(spec),
+              chat: webChatReply,
+              streamChat: streamWebTokens,
+            },
+          });
+        } catch (e) {
+          if (e instanceof WebSurfaceError) {
+            sendJson(res, 400, { error: e.message });
+            return;
+          }
+          const msg = e && e.message ? e.message : String(e);
+          if (SAFE_REASONS.has(msg)) {
+            sendJson(res, 503, { error: msg });
+            return;
+          }
+          throw e;
+        }
+        if (out && out.stream && typeof out.stream[Symbol.asyncIterator] === "function") {
+          res.writeHead(200, {
+            "content-type": "text/event-stream",
+            "cache-control": "no-cache",
+            connection: "keep-alive",
+            "x-accel-buffering": "no",
+          });
+          try {
+            for await (const frame of out.stream) {
+              if (frame && frame.type === "done") break;
+              res.write("data: " + JSON.stringify(frame) + "\n\n");
+            }
+            res.write("data: [DONE]\n\n");
+          } catch (e) {
+            // A delegate failure mid-stream ends the stream with an error
+            // event (never hangs the client on an open SSE connection).
+            const msg = e && e.message ? e.message : String(e);
+            res.write("event: error\ndata: " + JSON.stringify({ error: SAFE_REASONS.has(msg) ? msg : "provider-failed" }) + "\n\n");
+          }
+          res.end();
+          return;
+        }
+        // A project_create result carries the working dir (an absolute
+        // server path) — only the name + id leave the server.
+        if (out && out.project && out.project.workingDir) {
+          out = { ...out, project: { name: out.project.name, projectId: out.project.projectId } };
+        }
+        sendJson(res, 200, out);
+        return;
+      }
       sendJson(res, 404, { error: "not-found", path: url.pathname });
     })().catch((e) => {
       // The outer 500 never sends the error text (gap: L1 — e.message can
@@ -1229,6 +1691,7 @@ async function main() {
     state.mcp = new MCPClientManager(() => {});
     const projectsRoot = path.join(paths.dataDir, "projects");
     fs.mkdirSync(projectsRoot, { recursive: true });
+    state.projectsRoot = projectsRoot;
     state.workingDir = createWorkingDirManager({ root: projectsRoot, fs: createNodeFsSeam() });
     // Project memory uses the gateway DB. Only readState is wired (safe);
     // recent/search trigger a legacy-file migration and are NOT called
@@ -1285,4 +1748,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { main, createServer, handleChat, handleMission, callModel, state };
+module.exports = { main, createServer, handleChat, handleChatStream, handleMission, callModel, callModelStream, runChatLoop, state };

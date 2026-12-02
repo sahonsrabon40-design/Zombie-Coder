@@ -103,6 +103,9 @@ const { antiDoteMonitor } = require("./modules/anti-dote");
 const { ensureServerWorkspace, registerWorkspace } = require("./modules/workspace-adapter");
 const { ensureSyllabus } = require("./modules/syllabus");
 const { interpret: interpretWebInput, WEB_CHANNEL, WebSurfaceError } = require("./modules/web/web-interpreter");
+// Phase Q: usage tracking (P1 gap #22) + tool on/off store (#93) + admin
+// observability (#92/#95/#127).
+const { createUsageTracker } = require("./modules/usage-tracking/usage-tracking");
 const { compactSystemInfo } = require("./lib/system-info");
 const { getIdentity } = require("./modules/system-identity");
 const { getDomainConfig, detectDomain } = require("./lib/domain-config");
@@ -297,6 +300,36 @@ function sanitizeAnswer(text) {
   return stripRealNames(text, map);
 }
 
+// Phase Q: record one model call in the usage tables (model/agent/provider
+// stats + the request log). Usage tracking must never break a chat call, so
+// a DB error here is swallowed (logged, not thrown). ctx is {route, userId}
+// from the route handler (or undefined for internal calls).
+function recordModelCall(agentId, model, provider, usage, ok, ms, ctx) {
+  if (!state.usage) return;
+  try {
+    state.usage.trackModelUsage(model, {
+      promptTokens: usage && usage.prompt_tokens,
+      completionTokens: usage && usage.completion_tokens,
+      ok,
+    });
+    state.usage.trackAgentUsage(agentId, { ok });
+    state.usage.trackProviderUsage(provider, { ok });
+    if (ctx && ctx.route) {
+      state.usage.recordRequestLog({
+        route: ctx.route,
+        agentId,
+        model,
+        provider,
+        status: ok ? "ok" : "error",
+        ms,
+        userId: ctx.userId || "",
+      });
+    }
+  } catch (e) {
+    console.warn("[USAGE] record failed: " + (e && e.message ? e.message : String(e)));
+  }
+}
+
 // A config value is a secret when its key says so — never returned.
 function redactSecret(key, value) {
   if (/KEY|TOKEN|SECRET|PASSWORD/i.test(String(key))) return "***";
@@ -410,6 +443,7 @@ async function callProviderOnce(agentId, resolved, candidate, messages, tools, o
     tool_calls: toolCalls,
     provider: candidate.provider,
     model: resolved.model,
+    usage: res.usage || null,
     rate_limited: !!(res && res.rate_limited),
   };
 }
@@ -434,6 +468,7 @@ async function callModel(agentId, messages, counter, tools, opts) {
   if (candidates.length === 0) {
     return { ok: false, reason: "model-not-served", agentId, callsUsed: counter.callsUsed };
   }
+  const started = Date.now();
   const tried = new Set();
   let lastError = "no-healthy-provider";
   while (counter.callsUsed < counter.maxCalls) {
@@ -444,12 +479,15 @@ async function callModel(agentId, messages, counter, tools, opts) {
     const one = await callProviderOnce(agentId, resolved, cand, messages, tools, opts);
     if (one.ok) {
       state.health.markSuccess(cand.provider);
+      // Phase Q: record the call (model/agent/provider stats + request log).
+      recordModelCall(agentId, resolved.model, cand.provider, one.usage, true, Date.now() - started, opts && opts.usage);
       return {
         ok: true,
         answer: one.answer,
         tool_calls: one.tool_calls,
         provider: cand.provider,
         model: resolved.model,
+        usage: one.usage || null,
         callsUsed: counter.callsUsed,
       };
     }
@@ -457,6 +495,8 @@ async function callModel(agentId, messages, counter, tools, opts) {
     state.health.markFailure(cand.provider, one.error);
     if (one.rate_limited) state.health.setRateLimited(cand.provider, 60000);
   }
+  // Phase Q: record the failure too (the model/agent/provider were tried).
+  recordModelCall(agentId, resolved.model, Array.from(tried)[0] || "", null, false, Date.now() - started, opts && opts.usage);
   return {
     ok: false,
     reason: publicReason(lastError),
@@ -539,6 +579,7 @@ async function callProviderStreamOnce(agentId, resolved, candidate, messages, to
     tool_calls: toolCalls,
     provider: candidate.provider,
     model: resolved.model,
+    usage: res.usage || null,
     rate_limited: !!(res && res.rate_limited),
     tokensSent,
   };
@@ -563,6 +604,7 @@ async function callModelStream(agentId, messages, counter, tools, onToken, opts)
   if (candidates.length === 0) {
     return { ok: false, reason: "model-not-served", agentId, callsUsed: counter.callsUsed };
   }
+  const started = Date.now();
   const tried = new Set();
   let lastError = "no-healthy-provider";
   while (counter.callsUsed < counter.maxCalls) {
@@ -573,16 +615,22 @@ async function callModelStream(agentId, messages, counter, tools, onToken, opts)
     const one = await callProviderStreamOnce(agentId, resolved, cand, messages, tools, onToken, opts);
     if (one.ok) {
       state.health.markSuccess(cand.provider);
+      // Phase Q: record the call (model/agent/provider stats + request log).
+      recordModelCall(agentId, resolved.model, cand.provider, one.usage, true, Date.now() - started, opts && opts.usage);
       return {
         ok: true,
         answer: one.answer,
         tool_calls: one.tool_calls,
         provider: cand.provider,
         model: resolved.model,
+        usage: one.usage || null,
         callsUsed: counter.callsUsed,
       };
     }
     if (one.tokensSent) {
+      // Phase Q: tokens already flowed, so this is a partial success for
+      // usage (the provider did work) even though the stream errored.
+      recordModelCall(agentId, resolved.model, cand.provider, one.usage, false, Date.now() - started, opts && opts.usage);
       return {
         ok: false,
         reason: publicReason(one.error),
@@ -596,6 +644,7 @@ async function callModelStream(agentId, messages, counter, tools, onToken, opts)
     state.health.markFailure(cand.provider, one.error);
     if (one.rate_limited) state.health.setRateLimited(cand.provider, 60000);
   }
+  recordModelCall(agentId, resolved.model, Array.from(tried)[0] || "", null, false, Date.now() - started, opts && opts.usage);
   return {
     ok: false,
     reason: publicReason(lastError),
@@ -622,7 +671,7 @@ function lastUserInput(messages) {
 // (handleChat) and the SSE path (handleChatStream) use it, so the routing
 // and the loop are written once. makeChat(agentId, counter) returns the
 // loop's chat function: async (msgs, tools) => {ok, content, tool_calls, error}.
-async function runChatLoop(body, makeChat) {
+async function runChatLoop(body, makeChat, usageCtx) {
   const messages = Array.isArray(body.messages) ? body.messages : null;
   if (!messages) return { ok: false, status: 400, error: "messages must be an array" };
   const input = lastUserInput(messages);
@@ -634,8 +683,11 @@ async function runChatLoop(body, makeChat) {
   // the loop (tool-loop) validates the call, runs it, and feeds the result
   // back; when it does not call a tool, this is exactly one provider
   // call, as before. Only safe builtins are offered here (get_time,
-  // calculate) — no privileged tools, no file access.
-  const session = createSession({ tools: BUILTIN_TOOLS, surface: "web-chat" });
+  // calculate) — no privileged tools, no file access. Phase Q: an admin
+  // can disable a tool (POST /api/admin/tools); a disabled tool is not
+  // offered, so the model cannot call it.
+  const offeredTools = BUILTIN_TOOLS.filter((t) => !state.usage || state.usage.isToolEnabled(t.name));
+  const session = createSession({ tools: offeredTools, surface: "web-chat" });
   const dispatcherTool = buildDispatcherTool(session);
   const chatFn = makeChat(route.agentId, counter);
   let called;
@@ -664,6 +716,17 @@ async function runChatLoop(body, makeChat) {
       reason: one.error,
     };
   }
+  // Phase Q: record the tool calls (name + ok) and the domain request.
+  if (state.usage) {
+    try {
+      for (const tc of Array.isArray(called.toolCalls) ? called.toolCalls : []) {
+        if (tc && typeof tc.name === "string") state.usage.trackToolUsage(tc.name, { ok: tc.ok !== false });
+      }
+      if (route.domain) state.usage.trackDomainRequest(route.domain, { ok: called.ok });
+    } catch (e) {
+      console.warn("[USAGE] record failed: " + (e && e.message ? e.message : String(e)));
+    }
+  }
   if (!called.ok) {
     return { ok: false, status: 503, error: called.reason, agentId: route.agentId, callsUsed: called.callsUsed };
   }
@@ -677,16 +740,16 @@ async function runChatLoop(body, makeChat) {
   };
 }
 
-async function handleChat(body) {
+async function handleChat(body, usageCtx) {
   const out = await runChatLoop(body, (agentId, counter) => async (msgs, tools) => {
-    const r = await callModel(agentId, msgs, counter, tools);
+    const r = await callModel(agentId, msgs, counter, tools, { usage: usageCtx });
     return {
       ok: r.ok,
       content: r.answer || "",
       tool_calls: r.tool_calls || null,
       error: r.reason,
     };
-  });
+  }, usageCtx);
   if (!out.ok) {
     return { status: out.status, body: { error: out.error, agentId: out.agentId, callsUsed: out.callsUsed } };
   }
@@ -718,7 +781,7 @@ async function handleChat(body) {
 // reported at the end — streaming cannot wait for it, but the client is
 // told whether the answer passed. A provider failure ends the stream with
 // an error event (no [DONE]).
-async function handleChatStream(body, res) {
+async function handleChatStream(body, res, usageCtx) {
   res.writeHead(200, {
     "content-type": "text/event-stream",
     "cache-control": "no-cache",
@@ -741,7 +804,7 @@ async function handleChatStream(body, res) {
   const out = await runChatLoop(body, (agentId, counter) => {
     alias = agentAlias(agentId);
     return async (msgs, tools) => {
-      const r = await callModelStream(agentId, msgs, counter, tools, writeChunk);
+      const r = await callModelStream(agentId, msgs, counter, tools, writeChunk, { usage: usageCtx });
       return {
         ok: r.ok,
         content: r.answer || "",
@@ -749,7 +812,7 @@ async function handleChatStream(body, res) {
         error: r.reason,
       };
     };
-  }).catch((e) => {
+  }, usageCtx).catch((e) => {
     // A throw mid-stream must still end the response (never hang the
     // client on an open SSE connection).
     return { ok: false, error: "provider-failed", _thrown: e };
@@ -778,12 +841,12 @@ async function handleChatStream(body, res) {
 // interpreter's messages (its system prompt is already built in, so no
 // persona is prepended — opts.systemPrompt === null). Throws the
 // provider's fixed reason on failure, so the route can map it to a 503.
-async function webChatReply({ messages }) {
+async function webChatReply({ messages }, usageCtx) {
   const input = lastUserInput(messages);
   const route = routeSingle(input || "", state.pool, {});
   if (!route.ok) throw new Error(route.reason);
   const counter = { callsUsed: 0, maxCalls: 6 };
-  const r = await callModel(route.agentId, messages, counter, undefined, { systemPrompt: null });
+  const r = await callModel(route.agentId, messages, counter, undefined, { systemPrompt: null, usage: usageCtx });
   if (!r.ok) throw new Error(r.reason);
   return { reply: sanitizeAnswer(r.answer) };
 }
@@ -792,7 +855,7 @@ async function webChatReply({ messages }) {
 // of token strings, fed by callModelStream. A queue + poll bridges the
 // callback (onToken) and the async iterator; the interpreter frames the
 // tokens (frameStream) and the route writes them as SSE.
-async function* streamWebTokens({ messages }) {
+async function* streamWebTokens({ messages }, usageCtx) {
   const input = lastUserInput(messages);
   const route = routeSingle(input || "", state.pool, {});
   if (!route.ok) throw new Error(route.reason);
@@ -805,7 +868,7 @@ async function* streamWebTokens({ messages }) {
       const r = await callModelStream(
         route.agentId, messages, counter, undefined,
         (token) => { queue.push(token); },
-        { systemPrompt: null },
+        { systemPrompt: null, usage: usageCtx },
       );
       if (!r.ok) failure = new Error(r.reason);
     } catch (e) { failure = e; }
@@ -820,7 +883,7 @@ async function* streamWebTokens({ messages }) {
   if (failure) throw failure;
 }
 
-async function handleMission(body) {
+async function handleMission(body, usageCtx) {
   const input = typeof body.input === "string" ? body.input : lastUserInput(body.messages);
   if (!input || !input.trim()) return { status: 400, body: { error: "no mission input" } };
   const selection = selectMissionAgents(input, state.pool, { budget: body.budget });
@@ -835,7 +898,7 @@ async function handleMission(body) {
   const phase1 = [];
   const realNames = realModelNames();
   for (const agentId of selection.agents) {
-    const called = await callModel(agentId, [{ role: "user", content: text }], counter);
+    const called = await callModel(agentId, [{ role: "user", content: text }], counter, undefined, { usage: usageCtx });
     if (!called.ok) {
       return { status: 503, body: { error: called.reason, agentId, agents: selection.agents, callsUsed: counter.callsUsed } };
     }
@@ -855,7 +918,7 @@ async function handleMission(body) {
       const called = await callModel(agentId, [
         { role: "user", content: text },
         { role: "user", content: "Other agents said:\n" + context + "\nDebate: agree, disagree with evidence, or correct." },
-      ], counter);
+      ], counter, undefined, { usage: usageCtx });
       if (!called.ok) { failed = called.reason; break; }
     }
     if (failed) { phase2.stopped = failed; break; }
@@ -869,7 +932,7 @@ async function handleMission(body) {
         const called = await callModel(agentId, [
           { role: "user", content: text },
           { role: "user", content: "Challenge the claims so far with evidence. Context:\n" + context },
-        ], counter);
+        ], counter, undefined, { usage: usageCtx });
         if (!called.ok) { failed = called.reason; break; }
       }
       if (failed) { phase2.stopped = failed; break; }
@@ -882,7 +945,7 @@ async function handleMission(body) {
   const combined = await callModel(combinerId, [
     { role: "user", content: text },
     { role: "user", content: "Combine these verified answers into one final answer. Keep file/path/line references and test evidence; drop unsupported claims.\n" + context },
-  ], counter);
+  ], counter, undefined, { usage: usageCtx });
   if (!combined.ok) {
     return { status: 503, body: { error: combined.reason, agentId: combinerId, agents: selection.agents, callsUsed: counter.callsUsed } };
   }
@@ -1002,6 +1065,7 @@ function createServer() {
             "POST /api/auth/verify", "POST /api/auth/session", "POST /api/auth/logout",
             "GET /api/admin/users", "POST /api/admin/users",
             "GET /api/rate-limit", "POST /api/rate-limit/reset", "GET /api/admin/rate-limits",
+            "GET /api/admin/stats", "GET /api/admin/tools", "POST /api/admin/tools",
             "GET /api/system", "GET /identity", "GET /api/domain", "GET /status",
             "GET /api/agents", "GET /api/admin/agents-status",
             "GET /api/tools/manifest", "GET /api/normalize-list", "POST /api/normalize",
@@ -1143,16 +1207,83 @@ function createServer() {
         });
         return;
       }
+      // ── Phase Q: usage tracking + admin observability (P1 gaps #22/#92/
+      // #93/#95). #127 (GET /api/admin/rate-limits) was already wired in
+      // Phase N — its gap row was stale, fixed in the gap check.
+      if (req.method === "GET" && url.pathname === "/api/admin/stats") {
+        if (!requireAdmin()) return;
+        sendJson(res, 200, { ok: true, ...state.usage.getUsageStats() });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/admin/tools") {
+        if (!requireAdmin()) return;
+        const stats = state.usage.listToolStats();
+        const byName = new Map(stats.map((s) => [s.tool, s]));
+        const tools = BUILTIN_TOOLS.map((t) => {
+          const s = byName.get(t.name) || { calls: 0, errors: 0, last_at: 0 };
+          return {
+            name: t.name,
+            description: t.description,
+            enabled: state.usage.isToolEnabled(t.name),
+            calls: s.calls,
+            errors: s.errors,
+            last_at: s.last_at,
+          };
+        });
+        // Tools that have stats but are not builtins (e.g. MCP tools).
+        for (const s of stats) {
+          if (!tools.some((t) => t.name === s.tool)) {
+            tools.push({
+              name: s.tool,
+              description: "",
+              enabled: state.usage.isToolEnabled(s.tool),
+              calls: s.calls,
+              errors: s.errors,
+              last_at: s.last_at,
+            });
+          }
+        }
+        sendJson(res, 200, { ok: true, tools });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/admin/tools") {
+        if (!requireAdmin()) return;
+        const body = await bodyOr400();
+        if (body === null) return;
+        const tool = typeof body.tool === "string" ? body.tool.trim() : "";
+        const enabled = body.enabled;
+        if (!tool || typeof enabled !== "boolean") {
+          sendJson(res, 400, { error: "tool and enabled (boolean) are required" });
+          return;
+        }
+        // Only a known tool can be toggled (a typo would create a useless
+        // override). Known = the builtins + the MCP tools the gateway sees.
+        const known = new Set(BUILTIN_TOOLS.map((t) => t.name));
+        for (const t of state.mcp.getAllExternalTools()) {
+          const name = typeof t === "string" ? t : (t && t.name);
+          if (typeof name === "string" && name) known.add(name);
+        }
+        if (!known.has(tool)) {
+          sendJson(res, 400, { error: "unknown-tool", tool });
+          return;
+        }
+        const out = state.usage.setToolEnabled(tool, enabled);
+        sendJson(res, 200, { ok: true, ...out });
+        return;
+      }
       if (req.method === "POST" && url.pathname === "/v1/chat/completions") {
         const body = await bodyOr400();
         if (body === null) return;
+        // Phase Q: usage context (route + user) for the request log.
+        const usageCtx = { route: "chat", userId: user ? user.id : "" };
+        if (state.usage) state.usage.recordSessionTouch(usageCtx.userId, "chat");
         // Phase P: stream:true gets an SSE stream (handleChatStream writes
         // it and ends the response); anything else gets the JSON reply.
         if (body && body.stream === true) {
-          await handleChatStream(body, res);
+          await handleChatStream(body, res, usageCtx);
           return;
         }
-        const out = await handleChat(body || {});
+        const out = await handleChat(body || {}, usageCtx);
         sendJson(res, out.status, out.body);
         return;
       }
@@ -1162,7 +1293,9 @@ function createServer() {
       ) {
         const body = await bodyOr400();
         if (body === null) return;
-        const out = await handleMission(body || {});
+        const usageCtx = { route: "mission", userId: user ? user.id : "" };
+        if (state.usage) state.usage.recordSessionTouch(usageCtx.userId, "mission");
+        const out = await handleMission(body || {}, usageCtx);
         sendJson(res, out.status, out.body);
         return;
       }
@@ -1509,8 +1642,9 @@ function createServer() {
             stream: body.stream === true,
             delegates: {
               createProject: (spec) => state.workingDir.createProject(spec),
-              chat: webChatReply,
-              streamChat: streamWebTokens,
+              // Phase Q: the delegates get the usage context (route + user).
+              chat: (args) => webChatReply(args, { route: "input", userId: user ? user.id : "" }),
+              streamChat: (args) => streamWebTokens(args, { route: "input", userId: user ? user.id : "" }),
             },
           });
         } catch (e) {
@@ -1612,7 +1746,9 @@ async function main() {
     // there. CREATE TABLE IF NOT EXISTS makes this safe to repeat.
     state.db.exec(fs.readFileSync(paths.schemaPath, "utf8"));
     setDatabase(state.db);
-    return "models.db ready";
+    // Phase Q: usage tables (stats + request/session log + tool overrides).
+    state.usage = createUsageTracker(state.db);
+    return "models.db ready + usage tables ready";
   });
 
   bootStep("seed", () => {

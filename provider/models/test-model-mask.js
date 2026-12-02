@@ -42,6 +42,22 @@ assert.equal(leak.ok, false);
 assert.deepEqual(leak.leaked, ["nvidia/nemotron-3.5-bolt-e4b"]);
 assert.deepEqual(m.checkLeak("", ["nvidia/nemotron-3.5-bolt-e4b"]), { ok: true });
 
+// stripRealNames (Step 3, M5): a real name is replaced by its alias, or
+// by "[model]" when no alias is known. Case-insensitive; clean text is
+// left alone.
+assert.equal(
+  m.stripRealNames("I am nvidia/nemotron-3.5-bolt-e4b, the model.", { "nvidia/nemotron-3.5-bolt-e4b": "code-arch" }),
+  "I am code-arch, the model.");
+assert.equal(
+  m.stripRealNames("The model NVIDIA/Nemotron-3.5-Bolt-E4B answered.", { "nvidia/nemotron-3.5-bolt-e4b": "code-arch" }),
+  "The model code-arch answered.");
+assert.equal(
+  m.stripRealNames("I am gemma4-coding-Q4_K_M.", { "gemma4-coding-Q4_K_M": null }),
+  "I am [model].");
+assert.equal(
+  m.stripRealNames("No model named here.", { "nvidia/nemotron-3.5-bolt-e4b": "code-arch" }),
+  "No model named here.");
+
 assert.equal(m.assertUniqueAliases([{ id: "a", modelId: "x" }, { id: "b", modelId: "y" }]), true);
 assert.throws(() => m.assertUniqueAliases([{ id: "a", modelId: "x" }, { id: "b", modelId: "x" }]), /duplicate alias: x \(a, b\)/);
 assert.throws(() => m.assertUniqueAliases([{ id: "a" }]), /without alias/);

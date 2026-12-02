@@ -70,6 +70,8 @@ const { boot } = require("./provider/models/boot-wiring");
 const { parseModelsEnv } = require("./provider/models/models-seed");
 const { listCustomNumbers } = require("./provider/custom");
 const { resolveModel } = require("./provider/models/model-registry");
+const { checkLeak, stripRealNames } = require("./provider/models/model-mask");
+const { hasLeak } = require("./modules/client-trust/client-trust");
 const { configForId, chat, setDatabase } = require("./provider/index");
 const {
   routeSingle,
@@ -186,15 +188,110 @@ function loadPersonas(personasDir) {
   return { pool, byId };
 }
 
-// ─── Phase O helpers ───────────────────────────────────────────────────
+// ─── Masking helpers (Phase B: the alias is all any client may see) ───
+// The real model name (modelReal / models.name / api_model) must never
+// leave the server — H1 + H2 + M5 are three faces of that one rule.
+// The alias lives in the persona (modelId); the real name in modelReal.
+function agentAlias(agentId) {
+  const p = state.personas && state.personas[agentId];
+  return p && p.modelId ? p.modelId : null;
+}
+function modelAlias(realName) {
+  if (!realName) return null;
+  for (const p of Object.values(state.personas || {})) {
+    if (p && p.modelReal === realName && p.modelId) return p.modelId;
+  }
+  return null;
+}
+// The distinct aliases for the served models, in served order. A served
+// model with no alias is not listable (fail-closed: it is not requestable
+// by alias, so listing it would only leak the real name).
+function servedAliases() {
+  const seen = new Set();
+  const out = [];
+  for (const name of state.served || []) {
+    const alias = modelAlias(name);
+    if (alias && !seen.has(alias)) { seen.add(alias); out.push(alias); }
+  }
+  return out;
+}
 // Public agent shape: the persona (system-prompt text) is large and
 // server-side, so it is stripped from /api/agents. Admins get the full
-// rows from /api/admin/agents-status.
+// rows from /api/admin/agents-status. The model is the ALIAS, never the
+// real name (gap: H2) — when no alias exists the field is omitted.
 function stripAgent(a) {
-  return {
-    id: a.id, name: a.name, model: a.model, role: a.role,
+  const alias = agentAlias(a.id);
+  const out = {
+    id: a.id, name: a.name, role: a.role,
     expertise: a.expertise, priority: a.priority, source: a.source,
   };
+  if (alias) out.model = alias;
+  return out;
+}
+
+// A provider error is provider-controlled text (it can hold a model name,
+// a URL or a path), so it is never sent to a client. Only our own fixed
+// codes are public; anything else becomes "provider-failed" (gap: M1).
+// The raw error stays server-side (health ledger + boot log).
+const SAFE_REASONS = new Set([
+  "call-budget-exceeded", "model-not-found", "model-not-in-db",
+  "model-not-served", "unknown-agent", "no-healthy-provider",
+  "empty-agent-answer", "provider-failed",
+]);
+function publicReason(reason) {
+  return SAFE_REASONS.has(reason) ? reason : "provider-failed";
+}
+
+// Public session shape (gap: H4): a session belongs to one client, but
+// /api/sessions lists every client's sessions, so nothing identifying may
+// leave — no IP, no metadata (working dir, user agent, device, OS,
+// editor version). The allowlist keeps only what a client needs to see.
+function stripSession(s) {
+  if (!s || typeof s !== "object") return s;
+  return {
+    id: s.id, conversation_id: s.conversation_id, client_id: s.client_id,
+    editor: s.editor, model: s.model, provider: s.provider,
+    messages: s.messages, status: s.status,
+    created_at: s.created_at, expires_at: s.expires_at,
+  };
+}
+
+// The real model names the gateway serves (models table, enabled only),
+// for the leak check + strip. A model answer is never sent verbatim:
+// a real name in it is a leak (gap: M5).
+function realModelNames() {
+  try {
+    const rows = state.db
+      .prepare("SELECT name, api_model FROM models WHERE enabled = 1")
+      .all();
+    const seen = new Set();
+    const out = [];
+    for (const r of rows) {
+      for (const n of [r.name, r.api_model]) {
+        if (n && !seen.has(n)) { seen.add(n); out.push(n); }
+      }
+    }
+    return out;
+  } catch (_) {
+    return (state.served || []).slice();
+  }
+}
+// Real name -> alias (or "[model]" when no alias is known), for the strip.
+function realToAliasMap() {
+  const map = {};
+  for (const real of realModelNames()) map[real] = modelAlias(real) || "[model]";
+  return map;
+}
+// Strip the real model names from a model answer before it leaves the
+// server. A leak found here is logged server-side (so we know the model
+// said it) but never reaches the client.
+function sanitizeAnswer(text) {
+  const map = realToAliasMap();
+  const found = checkLeak(text, Object.keys(map));
+  if (!found.ok) {
+    console.warn("[LEAK] model answer named a real model: " + found.leaked.join(", "));
+  }
+  return stripRealNames(text, map);
 }
 
 // A config value is a secret when its key says so — never returned.
@@ -351,7 +448,7 @@ async function callModel(agentId, messages, counter, tools) {
   }
   return {
     ok: false,
-    reason: lastError,
+    reason: publicReason(lastError),
     agentId,
     callsUsed: counter.callsUsed,
     tried: Array.from(tried),
@@ -415,14 +512,18 @@ async function handleChat(body) {
   if (!called.ok) {
     return { status: 503, body: { error: called.reason, agentId: route.agentId, callsUsed: called.callsUsed } };
   }
-  const verification = verifySingle(called.answer, input);
+  // The answer is stripped of real model names before it leaves (gap: M5),
+  // and the model field is the alias, never the real name (gap: L4 — the
+  // non-loop path returned called.model, which is the real name).
+  const answer = sanitizeAnswer(called.answer);
+  const verification = verifySingle(answer, input, realModelNames());
   return {
     status: 200,
     body: {
       id: "chatcmpl-thin-" + Date.now().toString(36),
       object: "chat.completion",
-      model: called.model,
-      choices: [{ index: 0, message: { role: "assistant", content: called.answer }, finish_reason: "stop" }],
+      model: agentAlias(route.agentId),
+      choices: [{ index: 0, message: { role: "assistant", content: answer }, finish_reason: "stop" }],
       agentId: route.agentId,
       domain: route.domain,
       verification,
@@ -445,12 +546,15 @@ async function handleMission(body) {
 
   // Phase 1: each selected agent answers once (parallel in the live server).
   const phase1 = [];
+  const realNames = realModelNames();
   for (const agentId of selection.agents) {
     const called = await callModel(agentId, [{ role: "user", content: text }], counter);
     if (!called.ok) {
       return { status: 503, body: { error: called.reason, agentId, agents: selection.agents, callsUsed: counter.callsUsed } };
     }
-    phase1.push({ agentId, answer: called.answer, codeIssues: verifyCodeClaims(called.answer) });
+    // Strip real model names before the answer is kept or returned (M5).
+    const answer = sanitizeAnswer(called.answer);
+    phase1.push({ agentId, answer, codeIssues: verifyCodeClaims(answer, realNames) });
   }
 
   // Phase 2: debate, then challenge. Bounded by the round constants AND
@@ -495,6 +599,8 @@ async function handleMission(body) {
   if (!combined.ok) {
     return { status: 503, body: { error: combined.reason, agentId: combinerId, agents: selection.agents, callsUsed: counter.callsUsed } };
   }
+  // Strip real model names from the final answer too (M5).
+  const final = sanitizeAnswer(combined.answer);
   return {
     status: 200,
     body: {
@@ -508,8 +614,8 @@ async function handleMission(body) {
       callsUsed: counter.callsUsed,
       maxCalls: budget.maxCalls,
       phases: { phase1, phase2 },
-      final: combined.answer,
-      finalIssues: verifyCodeClaims(combined.answer),
+      final,
+      finalIssues: verifyCodeClaims(final, realNames),
     },
   };
 }
@@ -541,6 +647,14 @@ function readBody(req) {
 
 function sendJson(res, status, obj) {
   const body = JSON.stringify(obj);
+  // Defense in depth (gap: L7): the client-trust leak check runs on every
+  // error response. An error body must never hold an internal path, a bind
+  // address or a DB filename; a hit here is logged server-side so the
+  // leak is found even if a fixed-code fix above missed one.
+  if (status >= 400) {
+    const leak = hasLeak(body);
+    if (leak) console.warn("[LEAK] error response matches " + leak + ": " + body.slice(0, 200));
+  }
   res.writeHead(status, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
   res.end(body);
 }
@@ -581,10 +695,13 @@ function createServer() {
       };
 
       if (req.method === "GET" && url.pathname === "/health") {
+        // Public: the provider health report here is the PUBLIC form —
+        // lastError is provider-controlled text and never leaves the
+        // server (gap: H3). Admins see the full form at /api/admin/rate-limits.
         sendJson(res, 200, {
           ok: true, version: VERSION, port: state.port,
           servedModels: state.served.length, agents: state.pool.length,
-          providers: state.health.healthReport().providers,
+          providers: state.health.publicHealthReport().providers,
         });
         return;
       }
@@ -617,18 +734,21 @@ function createServer() {
         req.method === "GET" &&
         (url.pathname === "/v1/models" || url.pathname === "/api/v0/models" || url.pathname === "/api/v1/models")
       ) {
+        // Clients see ALIASES only (gap: H1). The real name (models.name /
+        // api_model) never leaves the server. A served model with no alias
+        // is skipped (fail-closed: it is not requestable by alias).
         const rows = state.db
           .prepare("SELECT provider, name, api_model FROM models WHERE enabled = 1 ORDER BY priority ASC, provider ASC")
           .all();
-        sendJson(res, 200, {
-          object: "list",
-          data: rows.map((r) => ({
-            id: r.name,
-            object: "model",
-            owned_by: r.provider,
-            api_model: r.api_model || r.name,
-          })),
-        });
+        const seen = new Set();
+        const data = [];
+        for (const r of rows) {
+          const alias = modelAlias(r.name) || modelAlias(r.api_model);
+          if (!alias || seen.has(alias)) continue;
+          seen.add(alias);
+          data.push({ id: alias, object: "model", owned_by: r.provider });
+        }
+        sendJson(res, 200, { object: "list", data });
         return;
       }
       if (req.method === "POST" && url.pathname === "/api/auth/verify") {
@@ -710,7 +830,7 @@ function createServer() {
         return;
       }
       if (req.method === "GET" && url.pathname === "/api/rate-limit") {
-        const report = state.health.healthReport();
+        const report = state.health.publicHealthReport();
         sendJson(res, 200, {
           ok: true,
           at: report.at,
@@ -767,7 +887,19 @@ function createServer() {
           sendJson(res, 503, { error: "identity-unavailable", reason: "identity.json is missing or invalid" });
           return;
         }
-        sendJson(res, 200, { ok: true, identity: state.identity });
+        // The owner's personal email is not for every authed user (M6):
+        // only admins see the full identity. Others get it without
+        // contact.email (the public website + the rest are fine).
+        const identity = state.identity;
+        if (user && user.role === "admin") {
+          sendJson(res, 200, { ok: true, identity });
+          return;
+        }
+        const { contact, ...rest } = identity;
+        const publicContact = contact && typeof contact === "object"
+          ? { ...contact, email: undefined }
+          : contact;
+        sendJson(res, 200, { ok: true, identity: { ...rest, contact: publicContact } });
         return;
       }
       if (req.method === "GET" && url.pathname === "/api/domain") {
@@ -778,7 +910,8 @@ function createServer() {
       if (req.method === "GET" && url.pathname === "/api/agents") {
         const loaded = loadAgentsSafe();
         if (loaded.error) {
-          sendJson(res, 500, { error: loaded.error });
+          console.error("[API] /api/agents load failed: " + loaded.error);
+          sendJson(res, 500, { error: "agents-unavailable" });
           return;
         }
         sendJson(res, 200, { ok: true, agents: loaded.agents.map(stripAgent) });
@@ -788,7 +921,8 @@ function createServer() {
         if (!requireAdmin()) return;
         const loaded = loadAgentsSafe();
         if (loaded.error) {
-          sendJson(res, 500, { error: loaded.error });
+          console.error("[API] /api/admin/agents-status load failed: " + loaded.error);
+          sendJson(res, 500, { error: "agents-unavailable" });
           return;
         }
         sendJson(res, 200, { ok: true, agents: loaded.agents, note: "usage stats arrive with gap #22 (usage tracking)" });
@@ -803,10 +937,16 @@ function createServer() {
         return;
       }
       if (req.method === "GET" && url.pathname === "/api/sessions") {
+        // Sessions are stripped (gap: H4 — no IP, no metadata), and the
+        // store stats drop archive_dir (gap: M4 — an absolute server path).
+        const store = state.sessionStore.stats();
         sendJson(res, 200, {
           ok: true,
-          sessions: state.sessions.readSessions(),
-          store: state.sessionStore.stats(),
+          sessions: state.sessions.readSessions().map(stripSession),
+          store: {
+            resident: store.resident, max_resident: store.max_resident,
+            evictions: store.evictions, appends: store.appends,
+          },
         });
         return;
       }
@@ -817,7 +957,7 @@ function createServer() {
           sendJson(res, 404, { error: "session-not-found", id: sessionIdMatch[1] });
           return;
         }
-        sendJson(res, 200, { ok: true, session: found });
+        sendJson(res, 200, { ok: true, session: stripSession(found) });
         return;
       }
       if (req.method === "GET" && url.pathname === "/api/syllabus") {
@@ -836,10 +976,14 @@ function createServer() {
           return;
         }
         const wsPaths = ensureWorkspacePaths(dir);
+        // The fingerprint's dir is the absolute project path on the server
+        // (gap: M3). The client gets the slug instead — the path stays inside.
+        const fingerprint = workspaceFingerprint(dir);
+        fingerprint.dir = url.searchParams.get("project");
         sendJson(res, 200, {
           ok: true,
           project: url.searchParams.get("project"),
-          fingerprint: workspaceFingerprint(dir),
+          fingerprint,
           ssot: readTextCached(wsPaths.ssot),
         });
         return;
@@ -882,7 +1026,8 @@ function createServer() {
         return;
       }
       if (req.method === "GET" && url.pathname === "/api/normalize-list") {
-        sendJson(res, 200, { ok: true, dialects: DIALECTS, models: state.served });
+        // Aliases, not the served real names (same rule as /v1/models, H1).
+        sendJson(res, 200, { ok: true, dialects: DIALECTS, models: servedAliases() });
         return;
       }
       if (req.method === "GET" && url.pathname === "/api/mcp-remote") {
@@ -950,8 +1095,12 @@ function createServer() {
       }
       sendJson(res, 404, { error: "not-found", path: url.pathname });
     })().catch((e) => {
+      // The outer 500 never sends the error text (gap: L1 — e.message can
+      // hold a file path). The detail is logged server-side; the client
+      // gets a fixed code.
+      console.error("[API] unhandled: " + (e && e.message ? e.message : String(e)));
       try {
-        sendJson(res, 500, { error: e && e.message ? e.message : String(e) });
+        sendJson(res, 500, { error: "internal-error" });
       } catch (ignored) {
         // Response already gone; nothing left to send.
       }

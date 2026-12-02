@@ -241,7 +241,7 @@ function involvesCode(text) {
 
 // Code-claim issues, ported from phase3_combinedOutput steps 1-4. Returns
 // issue strings; empty means no claim failed its evidence rule.
-function verifyCodeClaims(content) {
+function verifyCodeClaims(content, realNames) {
   const text = String(content || "");
   const issues = [];
   const lowerText = lower(text);
@@ -258,13 +258,23 @@ function verifyCodeClaims(content) {
   }
   const leaks = text.match(MODEL_LEAK_RE);
   if (leaks) issues.push('model identity leak: "' + leaks[0] + '" — identities should be masked');
+  // Real model names (from the served models table, passed by the caller).
+  // The regex above only knows the well-known families (gpt/claude/gemini/
+  // deepseek/llama/mistral), so a served name like gemma/qwen/nemotron
+  // would slip through it. Check the actual names too (gap: L5).
+  for (const name of realNames || []) {
+    if (name && lowerText.includes(String(name).toLowerCase())) {
+      issues.push('model identity leak: "' + name + '" — identities should be masked');
+      break;
+    }
+  }
   return issues;
 }
 
 // Single-agent verification: the 5 crossVerifySingleAgent checks plus the
 // code-claim checks when the answer involves code. Passes at >= 0.6, same
 // threshold as the current code. No debate, no second agent.
-function verifySingle(content, input) {
+function verifySingle(content, input, realNames) {
   const text = String(content || "");
   const checks = [];
   const contradictions = detectContradictions(text);
@@ -315,7 +325,7 @@ function verifySingle(content, input) {
       detail: "test evidence or UNTESTED marker required for completion claims",
     });
   }
-  const claimIssues = verifyCodeClaims(text);
+  const claimIssues = verifyCodeClaims(text, realNames);
   const unsupported = claimIssues.filter((i) => i.startsWith("unsupported claim"));
   checks.push({
     check: "no_unsupported_claim",

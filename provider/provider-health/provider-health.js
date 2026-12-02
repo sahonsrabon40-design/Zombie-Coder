@@ -129,6 +129,26 @@ function createProviderHealth(opts) {
     return { at: now(), providers };
   }
 
+  // The public form of the report: the same shape, but without lastError.
+  // The error text comes from the provider and can hold a model name, a
+  // URL or a path, so it never leaves the server (gap: H3). Admins use
+  // healthReport() (full form); /health and /api/rate-limit use this.
+  function publicHealthReport() {
+    const report = healthReport();
+    const providers = {};
+    for (const id of Object.keys(report.providers)) {
+      const p = report.providers[id];
+      providers[id] = {
+        state: p.state,
+        failures: p.failures,
+        lastOkAt: p.lastOkAt,
+        lastFailAt: p.lastFailAt,
+        cooldownUntil: p.cooldownUntil,
+      };
+    }
+    return { at: report.at, providers };
+  }
+
   function setRateLimited(providerId, retryAfterMs) {
     if (typeof providerId !== "string" || !providerId) return;
     const wait =
@@ -173,6 +193,7 @@ function createProviderHealth(opts) {
     isHealthy,
     getHealth,
     healthReport,
+    publicHealthReport,
     setRateLimited,
     isRateLimited,
     getRateLimitState,

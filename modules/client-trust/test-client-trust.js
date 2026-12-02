@@ -171,6 +171,14 @@ async function main() {
   report = trust.checkHeaders(nosniffOk);
   ok(report.ok === true, "headers: nosniff value is case-insensitive");
 
+  // ── hasLeak (Step 3, L7): an internal path, a bind address, a DB
+  // filename or a dist path is a leak; clean text is not. api.js runs
+  // this on every error response and logs a hit server-side.
+  ok(trust.hasLeak("all good, no path here") === null, "hasLeak: clean text is not a leak");
+  ok(trust.hasLeak("failed to read /home/hatch/workspace/models.db") !== null, "hasLeak: internal path is a leak");
+  ok(trust.hasLeak("listening on 127.0.0.1:5050") !== null, "hasLeak: bind address is a leak");
+  ok(trust.hasLeak("see dist/api.js for the build") !== null, "hasLeak: dist path is a leak");
+
   // ── checkHeaders: names are case-insensitive, extras ignored ──────
   const mixedCase = {
     "Content-Type": "application/json",

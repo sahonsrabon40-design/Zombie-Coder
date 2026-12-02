@@ -40,4 +40,20 @@ function checkLeak(text, realNames) {
   return found.length === 0 ? { ok: true } : { ok: false, leaked: found };
 }
 
-module.exports = { assertUniqueAliases, resolveAlias, checkLeak };
+// Replace every real model name in the text with its client-visible alias
+// (or "[model]" when no alias is known). A model answer is never sent
+// verbatim — a real name in it is a leak (gap: M5). realToAlias maps each
+// real name to its alias (or a falsy value for "[model]").
+function stripRealNames(text, realToAlias) {
+  let out = String(text || "");
+  const map = realToAlias || {};
+  for (const real of Object.keys(map)) {
+    if (!real) continue;
+    const alias = map[real] || "[model]";
+    const esc = String(real).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(new RegExp(esc, "gi"), alias);
+  }
+  return out;
+}
+
+module.exports = { assertUniqueAliases, resolveAlias, checkLeak, stripRealNames };

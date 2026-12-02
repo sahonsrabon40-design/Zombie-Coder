@@ -565,4 +565,5 @@ module.exports = {
   checkCertStatus,
   domainMatches,
   createTrustChecker,
+  hasLeak,
 };

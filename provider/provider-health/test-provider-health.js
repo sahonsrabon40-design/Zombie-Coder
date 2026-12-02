@@ -85,6 +85,13 @@ function main() {
   // Reports.
   const report = health.healthReport();
   check("health report", report.at === clock && report.providers.a.state === "up");
+  // publicHealthReport (Step 3, H3): the same shape, but no lastError —
+  // the error text is provider-controlled and never leaves the server.
+  health.markFailure("a", "Invalid API key sk-secret-123");
+  const pub = health.publicHealthReport();
+  check("public report drops lastError", pub.providers.a && !("lastError" in pub.providers.a));
+  check("public report keeps state", pub.providers.a.state === "down" && pub.providers.a.failures >= 1);
+  check("full report keeps lastError", health.healthReport().providers.a.lastError === "Invalid API key sk-secret-123");
   health.setRateLimited("c", 5000);
   const rl = health.rateLimitReport();
   check("rate-limit report", rl.c.limited && rl.c.retryAfterMs === 5000);

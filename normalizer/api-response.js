@@ -18,7 +18,7 @@ const canonical = require("./index.js");
 
 let TOOLADAPTER;
 try {
-  TOOLADAPTER = require("../external tools/tool.js");
+  TOOLADAPTER = require("../external-tools/tool.js");
 } catch (e) {
   TOOLADAPTER = {
     parseToolCalls: () => [],

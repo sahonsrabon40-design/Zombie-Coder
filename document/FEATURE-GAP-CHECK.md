@@ -23,8 +23,13 @@
 | P1 #৭৮ `POST /api/rate-limit/reset` | ফেজ N + রুট (admin) | রুট আছে; লাইভে কল করা হয়নি (reset করার মতো লিমিট ছিল না) |
 | P1 #১২৭ `GET /api/admin/rate-limits` | ফেজ N + রুট (admin) | রুট আছে |
 | বোনাস (গ্যাপ নয়, PRESENT-NOT-WIRED) | `GET /v1/models`, `/api/v0/models`, `/api/v1/models` (#৮১–৮৩), `GET /api/version` (#১২৯), `POST /api/mission` alias (#১০৬) | লাইভে প্রমাণিত (models খালি তালিকা, version, mission alias ৪০০) |
+| ফেজ O — API ইন্টিগ্রেশন (২১ রুট, ৪৬/৪৬ টেস্ট) | `GET /api/system` (#৭৬), `GET /identity` (#৮০), `GET /api/domain` (#৮৭), `GET /api/agents` (#৮৯), `GET /api/admin/agents-status` (#১২৫), `GET /api/tools/manifest` (#৮৪), `GET /api/sessions` + `/{id}` (#১০২/#১০৩), `GET /api/syllabus` (#১৩০), `GET /api/ssot` (#১০১), `GET /api/memory` (#১৩১), `GET /api/mcp-clients` (#৮৫), `GET /api/clients` (#৮৬), `GET /api/normalize-list` (#৯৮), `GET /api/mcp-remote` (#১১৩), `GET /api/mcp-external` (#১১৪), `GET /api/admin/mcp-connections` (#১২৬), `GET /status` (#১২৮), `GET /api/config` (#৯৯, GET only), `GET /api/verify-session` (#১১৯, local only), `POST /api/normalize` (#৯৭) | লাইভে প্রমাণিত (boot + curl: identity/system/agents ২০০, no-auth ৪০১) |
+| ফেজ O — বুট ধাপ | `integrate` (session registry + SessionStore + MCP manager + working-dir + project-memory + identity) + `mcp` (loadAll শুধু কনফিগ থাকলে) | লাইভ বুট লগে দেখা গেছে |
+| ফেজ O — `identity.json` (নতুন ফাইল) | ১২ ফিল্ড (name/product/version/tagline/branding.*/contact.*/license/identity_anchor) — রিপোতে কোথাও ছিল না, এমনকি staging কপিতেও নয় | `GET /identity` ২০০ (ZombieCoder 3.2.1, Sahon Srabon) |
+| ফেজ O — rename-পরবর্তী ভাঙা পাথ ঠিক | `external-mcp.js` FOLDER_DIR `"external mcp"` → `__dirname`; `normalizer/api-response.js` `"../external tools/tool.js"` → `"../external-tools/tool.js"` (stub ফলব্যাক লুকিয়ে ছিল); `mcp-client.js` ডুপ্লিকেট `getServerStatus` (প্রথমটা মৃত কোড) সরানো | `node --check` + টেস্টে প্রমাণিত; normalizer-এর আসল adapter লোড হয় |
+| ফেজ O — ইচ্ছে করে ওয়্যার হয়নি | `lib/admin-routes.js` `handle()` (১৭ ফিল্ডের ctx লাগে, thin entry-তে নেই; auth মডেলও আলাদা), `project-memory` recent/search/find (legacy ফাইল মাইগ্রেশন + ডিলিট — GET-এ চলবে না), `session-registry` `getSession()` (৭ দিনের purge ট্রিগার করে), `lib/session-verify.js` রিমোট ভেরিফাই (caller-controlled URL = SSRF) | ডক: `document/phase-o/PHASE-O-API-INTEGRATION.md` |
 
-বাকি: P1-এর বাকি ১৪টা (#৮, #২২, #২৯, #৩২, #৩৩, #৩৪, #৪৬, #৭১, #৯২, #৯৩, #৯৫, #১১৬, #১১৭, #১৩২) + P2-এর ১৯টা — পরের ধাপে।
+বাকি: PRESENT-NOT-WIRED ৩৩টা (স্ট্রিমিং #১৯ + POST রুট #১০০/#১০৭/#১০৮/#১০৯/#১১০/#১১৫/#১১৮ + নন-রুট মডিউল #২/#৯/#১১/#২৪/#২৬/#৩০/#৩৬/#৪১/#৪২/#৪৩/#৫২/#৫৩/#৫৪/#৫৫/#৫৬/#৫৭/#৫৮/#৬৩/#৬৪/#৬৭/#৬৯/#৭০/#৭৩ + অ্যাডমিন প্যানেল #৯০/#৯১) + P1-এর ১৪টা (#৮, #২২, #২৯, #৩২, #৩৩, #৩৪, #৪৬, #৭১, #৯২, #৯৩, #৯৫, #১১৬, #১১৭, #১৩২) + P2-এর ১৯টা — পরের ধাপে (ফেজ P: স্ট্রিমিং + POST রুট)। (#৪৪ PARTIAL, #১০৫ COVERED-NEW (আংশিক) — ওরা PRESENT-NOT-WIRED নয়। #৮১–৮৩/#১২৯ ফেজ N-এ ওয়্যার হয়েছিল, কিন্তু মূল টেবিলে ভুল করে PRESENT-NOT-WIRED লেখা ছিল — এই ধাপে ঠিক করা হয়েছে।)
 
 ## বেসলাইন — নতুন thin api.js আসলে কী করে
 
@@ -124,20 +129,20 @@
 |---|---|---|---|---|
 | 74 | `GET /` — UI ড্যাশবোর্ড | COVERED-NEW (আংশিক) | thin `api.js` — JSON এন্ডপয়েন্ট তালিকা দেয়; পুরনো `public/index.html` ড্যাশবোর্ড দেখাত (ফাইল রিপোতে আছে, সার্ভ হয় না) | — |
 | 75 | `GET /health` | COVERED-NEW (আংশিক) | thin `api.js` — ok/version/port/servedModels/agents দেয়; পুরনো প্রোভাইডার/rate-limit/domain/pusher-ও দিত। নোট: `tests/provider-health-honesty-check.js` পুরনো `/health.providers`/`provider_stats.last_error` আশা করে — এখনো মেলে না | — |
-| 76 | `GET /api/system` | PRESENT-NOT-WIRED | `lib/system-info.js` — `collectSystemInfo()`/`compactSystemInfo()` ("for /api/system"); `start.js` (১৩৫৪) ব্যবহার করে; thin-এ রুট নেই | — |
+| 76 | `GET /api/system` | WIRED-COPIED (Phase O) | `lib/system-info.js` — `collectSystemInfo()`/`compactSystemInfo()` ("for /api/system"); `start.js` (১৩৫৪) ব্যবহার করে; thin-এ রুট নেই Phase O: `GET /api/system (admin)` ওয়্যার (compact form only) — টেস্ট ৪৬/৪৬, লাইভে প্রমাণিত। | — |
 | 77 | `GET /api/rate-limit` | GAP | rate-limit স্টেট/স্ট্যাটাস কোথাও নেই; শুধু প্রোভাইডার অ্যাডাপ্টারে ৪২৯ ফ্ল্যাগ | P1 |
 | 78 | `POST /api/rate-limit/reset` | GAP | রিসেট করার মতো কিছু নেই | P1 |
 | 79 | `GET /api/transports` | GAP | ট্রান্সপোর্ট ইনভেন্টরি এন্ডপয়েন্ট নেই; টুকরো আছে (UDS gateway, gRPC, stdio) কিন্তু তালিকা দেওয়ার রুট নেই | P2 |
-| 80 | `GET /identity` | PRESENT-NOT-WIRED | `modules/system-identity.js` — `getIdentity()`/`identityHeaders()` + `domain-config.js`; রুট নেই | — |
-| 81 | `GET /v1/models` | PRESENT-NOT-WIRED (আংশিক) | `provider/index.js` — `listModels()` + `work/phase-b/boot-wiring.js` — `servedModels()` আছে; রুট নেই; thin `/health` শুধু সংখ্যা দেয় | — |
-| 82 | `GET /api/v0/models` | PRESENT-NOT-WIRED (আংশিক) | একই `listModels()`; রুট নেই | — |
-| 83 | `GET /api/v1/models` | PRESENT-NOT-WIRED (আংশিক) | একই `listModels()`; রুট নেই | — |
-| 84 | `GET /api/tools/manifest` | PRESENT-NOT-WIRED (আংশিক) | `tools/zombiebd/tools-manifest.js` — `manifest()`/`classify()` আছে; রুট নেই; পুরনো পেলোডের আকার (`documented_contract`) যাচাই হয়নি | — |
-| 85 | `GET /api/mcp-clients` | PRESENT-NOT-WIRED (আংশিক) | `mcp-client.js` — `MCPClientManager` (initialize/tools/list/call) + `external-mcp.js` — `getStatus()` আছে; রুট নেই, একত্রিত connected-clients রেজিস্ট্রি নেই | — |
-| 86 | `GET /api/clients` | PRESENT-NOT-WIRED (আংশিক) | `lib/session-registry.js` — `createSessionRegistry()` (activeSessions/clientSessions) আছে; রুট নেই; রেজিস্ট্রি সেশন-ভিত্তিক, পুরনো পারসিস্টেড-ক্লায়েন্ট তালিকা নয় | — |
-| 87 | `GET /api/domain` | PRESENT-NOT-WIRED | `domain-config.js` — `getDomainConfig()` (APP_URL/DEPLOY_DOMAIN/host header) আছে; রুট নেই | — |
+| 80 | `GET /identity` | WIRED-COPIED (Phase O) | `modules/system-identity.js` — `getIdentity()`/`identityHeaders()` + `domain-config.js`; রুট নেই Phase O: `GET /identity` ওয়্যার (identity.json created) — টেস্ট ৪৬/৪৬, লাইভে প্রমাণিত। | — |
+| 81 | `GET /v1/models` | WIRED-COPIED (Phase N) | `provider/index.js` — `listModels()` + `work/phase-b/boot-wiring.js` — `servedModels()` আছে; রুট নেই; thin `/health` শুধু সংখ্যা দেয় Phase N: `GET /v1/models` রুট ওয়্যার — লাইভে প্রমাণিত। | — |
+| 82 | `GET /api/v0/models` | WIRED-COPIED (Phase N) | একই `listModels()`; রুট নেই Phase N: `GET /api/v0/models` রুট ওয়্যার — লাইভে প্রমাণিত। | — |
+| 83 | `GET /api/v1/models` | WIRED-COPIED (Phase N) | একই `listModels()`; রুট নেই Phase N: `GET /api/v1/models` রুট ওয়্যার — লাইভে প্রমাণিত। | — |
+| 84 | `GET /api/tools/manifest` | WIRED-COPIED (Phase O) | `tools/zombiebd/tools-manifest.js` — `manifest()`/`classify()` আছে; রুট নেই; পুরনো পেলোডের আকার (`documented_contract`) যাচাই হয়নি Phase O: `GET /api/tools/manifest` ওয়্যার — টেস্ট ৪৬/৪৬, লাইভে প্রমাণিত। | — |
+| 85 | `GET /api/mcp-clients` | WIRED-COPIED (Phase O) | `mcp-client.js` — `MCPClientManager` (initialize/tools/list/call) + `external-mcp.js` — `getStatus()` আছে; রুট নেই, একত্রিত connected-clients রেজিস্ট্রি নেই Phase O: `GET /api/mcp-clients` ওয়্যার — টেস্ট ৪৬/৪৬, লাইভে প্রমাণিত। | — |
+| 86 | `GET /api/clients` | WIRED-COPIED (Phase O) | `lib/session-registry.js` — `createSessionRegistry()` (activeSessions/clientSessions) আছে; রুট নেই; রেজিস্ট্রি সেশন-ভিত্তিক, পুরনো পারসিস্টেড-ক্লায়েন্ট তালিকা নয় Phase O: `GET /api/clients` ওয়্যার — টেস্ট ৪৬/৪৬, লাইভে প্রমাণিত। | — |
+| 87 | `GET /api/domain` | WIRED-COPIED (Phase O) | `domain-config.js` — `getDomainConfig()` (APP_URL/DEPLOY_DOMAIN/host header) আছে; রুট নেই Phase O: `GET /api/domain (admin)` ওয়্যার — টেস্ট ৪৬/৪৬, লাইভে প্রমাণিত। | — |
 | 88 | `GET /api/pusher-config` | GAP | নতুন কোডে Pusher কোথাও নেই | P2 |
-| 89 | `GET /api/agents` | PRESENT-NOT-WIRED | `modules/agents.js` — `loadAgents()`/`resolveAgent()` + phase-a DB সিড আছে; thin personas মেমরিতে লোড করে কিন্তু এজেন্ট তালিকার রুট দেয় না | — |
+| 89 | `GET /api/agents` | WIRED-COPIED (Phase O) | `modules/agents.js` — `loadAgents()`/`resolveAgent()` + phase-a DB সিড আছে; thin personas মেমরিতে লোড করে কিন্তু এজেন্ট তালিকার রুট দেয় না Phase O: `GET /api/agents` ওয়্যার (persona stripped) — টেস্ট ৪৬/৪৬, লাইভে প্রমাণিত। | — |
 | 90 | `/admin/zombie`, `/admin`, `/admin.html` | PRESENT-NOT-WIRED (আংশিক) | `lib/admin-panel.js` — `renderAdminPanel()` + `public/admin.html` আছে; thin সার্ভ করে না, সেশন কুকি বানায় না; `lib/admin-session.js` — create/verify/cookie + `lib/admin-auth.js` আছে, ওয়্যার হয় না | — |
 | 91 | `GET /api/admin` — অ্যাডমিন ড্যাশবোর্ড HTML | PRESENT-NOT-WIRED (আংশিক) | পুরনো `/admin/zombie`-তে রিডাইরেক্ট করত; প্যানেল আছে (দেখুন #৯০) কিন্তু রিডাইরেক্ট/রুট নেই; `modules/edge-proxy.js` বরং `/api/admin`-এ ৪০৪ দেয় | — |
 | 92 | `GET /api/admin/tools` | GAP | `tool_stats` টেবিল/কোয়েরি কোথাও নেই; `lib/tool-budget.js` শুধু ক্যাপ, স্ট্যাট নয় | P1 |
@@ -145,13 +150,13 @@
 | 94 | `GET /api/admin/session-log` | GAP | সেশন-লগ রিডার নেই; `lib/zc-log.js` JSONL লগার, এই এন্ডপয়েন্ট নয় | P2 |
 | 95 | `GET /api/admin/stats` | GAP | একত্রিত স্ট্যাট অ্যাগ্রিগেশন (agent_stats SUM, domain_config) নেই; শুধু ছড়ানো টুকরো (system-info, admin-routes তালিকা) | P1 |
 | 96 | `GET /api/locks` | GAP | লক-লগ কোড একদম নেই (`readLockLogs`/`getLockStats` অনুপস্থিত) | P2 |
-| 97 | `POST /api/normalize` | PRESENT-NOT-WIRED (আংশিক) | `normalizer/index.js` — `normalize()` + `normalizer/api-response.js` — `normalizeResponse(raw, modelHint)` আছে; পুরনো `sync`/`envSync`/R2T মোড (প্রোভাইডার sync → SQLite) নেই | — |
-| 98 | `GET /api/normalize-list` | PRESENT-NOT-WIRED (আংশিক) | একই normalizer + `provider/index.js` — `listModels()` + phase-b `servedModels()`; মার্জ করা DB+env তালিকার রুট নেই | — |
-| 99 | `GET/POST /api/config` | PRESENT-NOT-WIRED (আংশিক) | `modules/config.js` — `resolveSetting()`/`requireSetting()`/`resolveInt/Bool/Json` (শুধু DB→env লুকআপ); পুরনো GET লাইভ `RUNTIME_CONFIG` ফেরত দিত, POST বদলাত — রানটাইম-কনফিগ স্টোর/মিউটেশন নতুন কোডে নেই | — |
+| 97 | `POST /api/normalize` | WIRED-COPIED (Phase O) | `normalizer/index.js` — `normalize()` + `normalizer/api-response.js` — `normalizeResponse(raw, modelHint)` আছে; পুরনো `sync`/`envSync`/R2T মোড (প্রোভাইডার sync → SQLite) নেই Phase O: `POST /api/normalize` ওয়্যার — টেস্ট ৪৬/৪৬, লাইভে প্রমাণিত। | — |
+| 98 | `GET /api/normalize-list` | WIRED-COPIED (Phase O) | একই normalizer + `provider/index.js` — `listModels()` + phase-b `servedModels()`; মার্জ করা DB+env তালিকার রুট নেই Phase O: `GET /api/normalize-list` ওয়্যার (DIALECTS export added to normalizer) — টেস্ট ৪৬/৪৬, লাইভে প্রমাণিত। | — |
+| 99 | `GET/POST /api/config` | WIRED-COPIED (Phase O) | `modules/config.js` — `resolveSetting()`/`requireSetting()`/`resolveInt/Bool/Json` (শুধু DB→env লুকআপ); পুরনো GET লাইভ `RUNTIME_CONFIG` ফেরত দিত, POST বদলাত — রানটাইম-কনফিগ স্টোর/মিউটেশন নতুন কোডে নেই Phase O: `GET /api/config (admin)` ওয়্যার (GET only; POST mutation is still gap #8) — টেস্ট ৪৬/৪৬, লাইভে প্রমাণিত। | — |
 | 100 | `POST /api/set-working-dir` | PRESENT-NOT-WIRED (আংশিক) | `work/phase-e/working-dir.js` — `createWorkingDirManager()` + `modules/workspace.js` — `resolveWorkspace()`/`ensureWorkspace()` আছে; HTTP রুট নেই, origin gate নেই | — |
-| 101 | `GET /api/ssot` | PRESENT-NOT-WIRED (আংশিক) | `modules/workspace.js` — `ensureWorkspace()` `SSOT.md` সিড করে (`SEED_SSOT`); SSOT কনটেন্ট ফেরত দেওয়ার রুট নেই | — |
-| 102 | `GET /api/sessions` | PRESENT-NOT-WIRED (আংশিক) | `lib/session-registry.js` — `createSession`/`getSession`/`readSessions` + `modules/sessions.js` — `SessionStore` (১০-resident, JSONL archive) আছে; তালিকার রুট নেই, memory-counts সহ enriched রেসপন্স নেই | — |
-| 103 | `GET /api/sessions/{id}` | PRESENT-NOT-WIRED (আংশিক) | একই; `getSession()` আছে, `/{id}/memory` সাব-রিসোর্স রুট নেই | — |
+| 101 | `GET /api/ssot` | WIRED-COPIED (Phase O) | `modules/workspace.js` — `ensureWorkspace()` `SSOT.md` সিড করে (`SEED_SSOT`); SSOT কনটেন্ট ফেরত দেওয়ার রুট নেই Phase O: `GET /api/ssot` ওয়্যার — টেস্ট ৪৬/৪৬, লাইভে প্রমাণিত। | — |
+| 102 | `GET /api/sessions` | WIRED-COPIED (Phase O) | `lib/session-registry.js` — `createSession`/`getSession`/`readSessions` + `modules/sessions.js` — `SessionStore` (১০-resident, JSONL archive) আছে; তালিকার রুট নেই, memory-counts সহ enriched রেসপন্স নেই Phase O: `GET /api/sessions` ওয়্যার — টেস্ট ৪৬/৪৬, লাইভে প্রমাণিত। | — |
+| 103 | `GET /api/sessions/{id}` | WIRED-COPIED (Phase O) | একই; `getSession()` আছে, `/{id}/memory` সাব-রিসোর্স রুট নেই Phase O: `GET /api/sessions/{id}` ওয়্যার — টেস্ট ৪৬/৪৬, লাইভে প্রমাণিত। | — |
 | 104 | `GET /api/sessions/search` | GAP | কোনো রেজিস্ট্রি/স্টোরে সেশন সার্চ নেই | P2 |
 | 105 | `POST /v1/chat/completions` (OpenAI-compatible, স্ট্রিমিং) | COVERED-NEW (আংশিক) | thin `api.js` — `handleChat()` + phase-d `routeSingle()`/`verifySingle()` + `provider/index.js` — `chat()`; পুরনোর তুলনায় নেই: স্ট্রিমিং SSE, টুল/`tool_choice`, প্রোভাইডার পিন, web-chat চ্যানেল, `x-working-dir` | — |
 | 106 | `POST /api/mission` | COVERED-NEW (আংশিক) | লজিক thin `api.js` — `handleMission()` + phase-d `selectMissionAgents()`-এ আছে, কিন্তু `/v1/mission` পাথে; `/api/mission` পাথ ৪০৪ দেয় — শুধু পাথ alias লাগবে | — |
@@ -161,25 +166,25 @@
 | 110 | `POST /api/input` — Unified HTTP এন্ট্রি | PRESENT-NOT-WIRED (আংশিক) | `work/phase-e/web-interpreter.js` — `interpret()`/`classifyWebInput()` + `modules/input-classifier.js` + `modules/intent.js` — `classifyIntent()` আছে; রুট নেই; thin `/v1/chat/completions` শুধু চ্যাট এন্ট্রি, `/api/input` নয় | — |
 | 111 | `GET /api/config/origin` | GAP | origin-কনফিগ এন্ডপয়েন্ট নেই; `lib/net.js`-এ শুধু loopback/self-reference হেল্পার | P2 |
 | 112 | `GET /api/config/mcp` | GAP | MCP কানেকশন-কনফিগ এন্ডপয়েন্ট (public URL + কনফিগ বিল্ডার) নেই | P2 |
-| 113 | `GET /api/mcp-remote` | PRESENT-NOT-WIRED (আংশিক) | `external-mcp.js` — `loadFromUrls()`/`getStatus()`/`getAllTools()` (রিমোট MCP সার্ভার) আছে; রুট নেই; পুরনো `mcpRemoteClients` ম্যাপ ফেরত দিত | — |
-| 114 | `GET /api/mcp-external` | PRESENT-NOT-WIRED (আংশিক) | একই `external-mcp.js`; রুট নেই (রিমোট বনাম এক্সটার্নাল পার্থক্য এক মডিউলে মিশে গেছে) | — |
+| 113 | `GET /api/mcp-remote` | WIRED-COPIED (Phase O) | `external-mcp.js` — `loadFromUrls()`/`getStatus()`/`getAllTools()` (রিমোট MCP সার্ভার) আছে; রুট নেই; পুরনো `mcpRemoteClients` ম্যাপ ফেরত দিত Phase O: `GET /api/mcp-remote` ওয়্যার — টেস্ট ৪৬/৪৬, লাইভে প্রমাণিত। | — |
+| 114 | `GET /api/mcp-external` | WIRED-COPIED (Phase O) | একই `external-mcp.js`; রুট নেই (রিমোট বনাম এক্সটার্নাল পার্থক্য এক মডিউলে মিশে গেছে) Phase O: `GET /api/mcp-external` ওয়্যার (same registry as #113) — টেস্ট ৪৬/৪৬, লাইভে প্রমাণিত। | — |
 | 115 | `POST /api/mcp-remote/sync` | PRESENT-NOT-WIRED (আংশিক) | `external-mcp.js` — `loadAll()` সোর্স আবার পড়ে; রুট নেই, merge+persist ধাপ নেই | — |
 | 116 | `POST /api/mcp-remote/add` | GAP | `external-mcp.js` এক্সপোর্টে add-entry মিউটেশন নেই (শুধু load/call/status) | P1 |
 | 117 | `POST /api/mcp-remote/remove` | GAP | একই — remove মিউটেশন নেই | P1 |
 | 118 | `POST /api/chat/upload` | PRESENT-NOT-WIRED | `modules/chat-upload.js` — `saveUpload()` (সাইজ সীমা, sidecar, `buildAttachmentParts()`) সম্পূর্ণ লজিক; রুট নেই | — |
-| 119 | `GET /api/verify-session` | PRESENT-NOT-WIRED (আংশিক) | `lib/session-verify.js` — `verifySessionWithDomain()` (রিমোট-শুধু) + `lib/session-registry.js` — `getSession()` (লোকাল) আছে; পুরনো একত্রিত লোকাল+রিমোট ভেরিফাই, টোকেন চেক, ৬০/মিনিট রেট লিমিট নেই; রুট নেই | — |
+| 119 | `GET /api/verify-session` | WIRED-COPIED (Phase O) | `lib/session-verify.js` — `verifySessionWithDomain()` (রিমোট-শুধু) + `lib/session-registry.js` — `getSession()` (লোকাল) আছে; পুরনো একত্রিত লোকাল+রিমোট ভেরিফাই, টোকেন চেক, ৬০/মিনিট রেট লিমিট নেই; রুট নেই Phase O: `GET /api/verify-session` ওয়্যার (local only; remote verify not wired (SSRF)) — টেস্ট ৪৬/৪৬, লাইভে প্রমাণিত। | — |
 | 120 | `POST /api/auth/verify` | GAP | api_key→সেশন ইস্যু নেই, `checkUserLimits` নেই; নতুন কোডে `users` টেবিলের ব্যবহার নেই | **P0** |
 | 121 | `POST /api/auth/session` | GAP | সেশন-টোকেন যাচাই (sessions টেবিলের বিপরীতে) নেই | **P0** |
 | 122 | `POST /api/auth/logout` | GAP | টোকেন বাতিল নেই; `lib/admin-session.js` ইন-মেমরি কুকি Map আলাদা মেকানিজম | **P0** |
 | 123 | `GET/POST/PUT/DELETE /api/admin/users` | GAP | users CRUD নেই; `lib/admin-routes.js` শুধু `/api/admin/agents`/`providers`/`models` কভার করে | **P0** |
 | 124 | `GET /api/admin/ssot-status` | GAP | SSOT স্ট্যাটাস এন্ডপয়েন্ট নেই (SSOT ফাইল লজিক আছে, স্ট্যাটাস চেক নেই) | P2 |
-| 125 | `GET /api/admin/agents-status` | PRESENT-NOT-WIRED (আংশিক) | `modules/agents.js` — `loadAgents()` + `lib/admin-routes.js` — GET `/api/admin/agents` (তালিকা শুধু); পুরনো `STATS.agentUsage` lastUsed যোগ করত — usage স্ট্যাট নেই | — |
-| 126 | `GET /api/admin/mcp-connections` | PRESENT-NOT-WIRED (আংশিক) | `external-mcp.js` — `getStatus()` + `mcp-client.js` — `MCPClientManager` আছে; রুট নেই, active-connections গণনা নেই | — |
+| 125 | `GET /api/admin/agents-status` | WIRED-COPIED (Phase O) | `modules/agents.js` — `loadAgents()` + `lib/admin-routes.js` — GET `/api/admin/agents` (তালিকা শুধু); পুরনো `STATS.agentUsage` lastUsed যোগ করত — usage স্ট্যাট নেই Phase O: `GET /api/admin/agents-status (admin)` ওয়্যার — টেস্ট ৪৬/৪৬, লাইভে প্রমাণিত। | — |
+| 126 | `GET /api/admin/mcp-connections` | WIRED-COPIED (Phase O) | `external-mcp.js` — `getStatus()` + `mcp-client.js` — `MCPClientManager` আছে; রুট নেই, active-connections গণনা নেই Phase O: `GET /api/admin/mcp-connections (admin)` ওয়্যার — টেস্ট ৪৬/৪৬, লাইভে প্রমাণিত। | — |
 | 127 | `GET /api/admin/rate-limits` | GAP | rate-limit স্টেট নেই (দেখুন #৭৭) | P1 |
-| 128 | `GET /status` | PRESENT-NOT-WIRED (আংশিক) | `universal-adapter/transport-http.js` — `handle()` `/status` (সাথে `/`, `/health`) দেয়; thin-এ `/health` শুধু, `/status` রুট নেই | — |
-| 129 | `GET /api/version` | PRESENT-NOT-WIRED | thin `api.js` `package.json` ভার্সন `/health`-এ দেয়; `/api/version` রুট নেই (পুরনো ইচ্ছা করে `apiVersion` কি ব্যবহার করত — Ollama probe এড়াতে) | — |
-| 130 | `GET /api/syllabus` | PRESENT-NOT-WIRED | `modules/syllabus.js` — `readSyllabus()`/`ensureSyllabus()`/`recordLearning()`/`appendSyllabusEntry()` আছে; রুট নেই | — |
-| 131 | `GET /api/memory` | PRESENT-NOT-WIRED (আংশিক) | `modules/project-memory.js` — `createProjectMemory()` + `modules/sessions.js` — `SessionStore` archive আছে; পার-সেশন/গ্লোবাল মেমরি ফেরত দেওয়ার একক এন্ডপয়েন্ট নেই | — |
+| 128 | `GET /status` | WIRED-COPIED (Phase O) | `universal-adapter/transport-http.js` — `handle()` `/status` (সাথে `/`, `/health`) দেয়; thin-এ `/health` শুধু, `/status` রুট নেই Phase O: `GET /status` ওয়্যার — টেস্ট ৪৬/৪৬, লাইভে প্রমাণিত। | — |
+| 129 | `GET /api/version` | WIRED-COPIED (Phase N) | thin `api.js` `package.json` ভার্সন `/health`-এ দেয়; `/api/version` রুট নেই (পুরনো ইচ্ছা করে `apiVersion` কি ব্যবহার করত — Ollama probe এড়াতে) Phase N: `GET /api/version` রুট ওয়্যার — লাইভে প্রমাণিত। | — |
+| 130 | `GET /api/syllabus` | WIRED-COPIED (Phase O) | `modules/syllabus.js` — `readSyllabus()`/`ensureSyllabus()`/`recordLearning()`/`appendSyllabusEntry()` আছে; রুট নেই Phase O: `GET /api/syllabus` ওয়্যার — টেস্ট ৪৬/৪৬, লাইভে প্রমাণিত। | — |
+| 131 | `GET /api/memory` | WIRED-COPIED (Phase O) | `modules/project-memory.js` — `createProjectMemory()` + `modules/sessions.js` — `SessionStore` archive আছে; পার-সেশন/গ্লোবাল মেমরি ফেরত দেওয়ার একক এন্ডপয়েন্ট নেই Phase O: `GET /api/memory` ওয়্যার (readState only; recent/search not wired (migration)) — টেস্ট ৪৬/৪৬, লাইভে প্রমাণিত। | — |
 | 132 | `POST /api/connect` | GAP | একত্রিত handshake/read_file/write_file এন্ডপয়েন্ট নেই; টুকরো আছে (phase-c ডিসপ্যাচারে read/write_file টুল) কিন্তু হ্যান্ডলার নেই — আর পুরনো হ্যান্ডলার অথ ছাড়া ফাইল অ্যাক্সেস দিত, তাই আবার বানালে আগে অথ ডিজাইন লাগবে (অথ ছাড়া ফেরালে P0) | P1 |
 
 ## GAP LIST — প্রায়োরিটি ক্রমে (মোট ৪৪টি)
@@ -244,8 +249,8 @@
 | স্ট্যাটাস | সংখ্যা |
 |---|---|
 | COVERED-NEW (নিজের মডিউল + ওয়্যার করা) | ৭ |
-| WIRED-COPIED (কপি করা ফাইল + ওয়্যার করা) | ৫ |
-| PRESENT-NOT-WIRED (কোড আছে, ওয়্যার হয়নি) | ৫৮ |
+| WIRED-COPIED (কপি করা ফাইল + ওয়্যার করা) | ৩০ |
+| PRESENT-NOT-WIRED (কোড আছে, ওয়্যার হয়নি) | ৩৩ |
 | PARTIAL (আংশিক) | ১৮ |
 | GAP (কোথাও নেই) | ৪৪ (P0: ৫, P1: ২০, P2: ১৯) |
 

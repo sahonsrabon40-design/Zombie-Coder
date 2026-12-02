@@ -13,7 +13,7 @@ const { MCPClientManager } = require("./mcp-client.js");
 const { createStdioClient } = require("./mcp-stdio-client.js");
 const { expandEnv } = require("../lib/expand-env.js");
 
-const FOLDER_DIR = path.resolve(__dirname, "external mcp");
+const FOLDER_DIR = __dirname;
 // EXTERNAL_MCP_CONFIG lets a test or an isolated deployment point at its own
 // server list without touching the project's live servers.json.
 const CONFIG_FILE = process.env.EXTERNAL_MCP_CONFIG

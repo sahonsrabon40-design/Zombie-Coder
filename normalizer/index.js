@@ -649,7 +649,12 @@ function createStreamNormalizer(opts) {
   return { normalize: normalizeFrame, flush: flush };
 }
 
+// The dialects this normalizer understands — the single source of truth for
+// GET /api/normalize-list. Order matches the branches in normalize().
+const DIALECTS = ["openai", "groq", "ollama", "gemini", "anthropic", "bedrock", "llamacpp"];
+
 module.exports = {
+  DIALECTS,
   normalize,
   detect,
   createStreamNormalizer,

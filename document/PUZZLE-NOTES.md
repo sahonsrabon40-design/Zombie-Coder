@@ -334,6 +334,46 @@
 - এক করতে হবে: usage tracking (gap #২২) বানানোর সময় health DB-তে পারসিস্ট করা (provider_stats.last_error — পুরনো টেস্ট যা আশা করে) — একই টেবিলে ট্র্যাক আর health, দুটো সত্য নয়।
 - অবস্থা: নোট — ফেজ N-তে ধরা পড়েছে
 
+## টুকরো ৬১ — BUILTIN_TOOLS অবজেক্টের অ্যারে, নামের নয়
+- Phase L-এর `BUILTIN_TOOLS` = `[{name, description, required, params}, …]`; `tools-manifest.js` `classify()` নামের স্ট্রিং আশা করে। প্রথম সংস্করণে অবজেক্ট সরাসরি পাঠানোয় `name.includes` → TypeError → ৫০০।
+- এক করতে হবে: টুলের নাম দেওয়ার একটাই accessor — `toolNames()` (builtin + external MCP) — যাতে রুট কখনো আকৃতি নিয়ে ভাবতে না হয়।
+- অবস্থা: ঠিক হয়েছে (ফেজ O) — রুটে `.map(t => t.name)`; accessor বাকি
+
+## টুকরো ৬২ — rename-পরবর্তী ভাঙা পাথ ৩টা (নীরবে)
+- `external-mcp.js` FOLDER_DIR `"external mcp"` (ফোল্ডার rename-এর পর নেই), `normalizer/api-response.js` require `"../external tools/tool.js"` (try/catch-এ stub ফলব্যাক — ক্ষতিটা লুকিয়ে ছিল, টুল-কল এক্সট্রাকশন চুপচাপ বন্ধ), `mcp-client.js` ডুপ্লিকেট `getServerStatus` (দ্বিতীয়টা জেতে, প্রথমটা মৃত কোড)।
+- এক করতে হবে: rename-এর পর পুরনো পাথ/নাম grep করে খোঁজা — বাধ্যতামূলক ধাপ; try/catch-এ stub ফলব্যাক থাকলে সেটা লগ করতে হবে, নইলে ক্ষতি চোখে পড়ে না।
+- অবস্থা: ঠিক হয়েছে (ফেজ O) — ৩টাই; stub ফলব্যাকের লগ বাকি
+
+## টুকরো ৬৩ — project-memory: read-এ write (migration + delete)
+- `recent`/`search`/`find`/`archive` ভেতরে `ensureMigrated()` ডাকে — legacy `ctx_*.json` + `memory.json` SQLite-তে এনে legacy ফাইল **মুছে** দেয়। GET রুট থেকে ডাকলে পড়া = মুছে ফেলা।
+- এক করতে হবে: read আর migrate আলাদা এন্ট্রি — `readState` (নিরাপদ) বনাম `migrateLegacy()` (স্পষ্ট, admin-triggered)।
+- অবস্থা: নোট — ফেজ O-তে শুধু `readState` ওয়্যার হয়েছে; migrate-এর স্পষ্ট এন্ট্রি বাকি
+
+## টুকরো ৬৪ — session-registry `getSession()` পড়তে গিয়ে purge করে
+- `getSession(id)` ভেতরে `cleanExpired()` ডাকে — expired সেশন archive করে, ৭ দিনের পুরনো সেশন ডিরেক্টরি `rmSync` দিয়ে মুছে। লিস্ট পাথে ব্যবহার করলে GET = ডিলিট।
+- এক করতে হবে: purge শুধু একটি স্পষ্ট জায়গায় (বুট/ক্রন) — read ফাংশন কখনো লিখবে না।
+- অবস্থা: ঠিক হয়েছে (ফেজ O) — লিস্ট/একক রুট `readSessions()` (pure) ব্যবহার করে
+
+## টুকরো ৬৫ — lib/admin-routes.js `handle()` মাউন্ট করা যায় না
+- ১৭ ফিল্ডের `ctx` লাগে (providerSummary, refreshAgents, testProvider…, DISABLED_MODELS) — thin entry-তে নেই; auth মডেলও আলাদা (ADMIN_TOKEN + panel-session cookie বনাম Phase M)।
+- এক করতে হবে: পুরনো admin রুটের জন্য ctx adapter বানানো, অথবা Phase M auth-এ নতুন করে লেখা — দুই auth মডেল একসাথে নয়।
+- অবস্থা: নোট — ফেজ O-তে `/api/admin/agents-status` সরাসরি `modules/agents.js` দিয়ে দেওয়া হয়েছে; বাকি admin রুট (providers/models) বাকি
+
+## টুকরো ৬৬ — identity.json কোথাও ছিল না
+- `modules/system-identity.js` ১২ ফিল্ডের ফাইলকে single source of truth বলে, কিন্তু ফাইলটি রিপোতে ছিল না — staging কপিতেও নয়। অর্থাৎ identity মডিউলটি কখনো চালু হয়নি।
+- এক করতে হবে: বুটে identity অনুপস্থিত থাকলে স্পষ্ট সতর্কতা (এখন `integrate` ধাপে লগে লেখে) — নীরবে null নয়।
+- অবস্থা: ঠিক হয়েছে (ফেজ O) — ফাইল তৈরি, মান যাচাই করা তথ্য থেকে; ভাইয়া ঠিক করে নেবেন
+
+## টুকরো ৬৭ — /api/mcp-remote আর /api/mcp-external একই রেজিস্ট্রি
+- পুরনো dispatch দুটো আলাদা রুট দিয়েছিল, কিন্তু `external-mcp.js` একটাই রেজিস্ট্রি রাখে (`getStatus()`) — দুই রুট একই উত্তর দেয়।
+- এক করতে হবে: দুটো রুট একটাই ফাংশন ডাকবে (এখন তাই করে) — ভবিষ্যতে আলাদা করতে হলে মডিউলেই আলাদা করতে হবে, রুটে নয়।
+- অবস্থা: ঠিক হয়েছে (ফেজ O)
+
+## টুকরো ৬৮ — loadAgents-এ fileAgents স্পষ্টভাবে পাঠাতে হয়
+- `loadAgents({})` ডাকলে `fileAgents` ডিফল্ট `[]` — agent/*.js-এর এজেন্ট নীরবে বাদ পড়ে। caller-কে `loadAgentFiles` পাঠাতেই হবে, নইলে ফাইল-শুধু এজেন্ট হারায়।
+- এক করতে হবে: `loadAgents` নিজে `agent/index.js` থেকে ফাইল এজেন্ট লোড করুক (ডিফল্ট), caller চাইলে override দেবে — নীরব বাদ নয়।
+- অবস্থা: নোট — ফেজ O-তে caller পাঠাচ্ছে; ডিফল্ট লোড বাকি
+
 ## অপটিমাইজেশনের নীতি
 1. একটা কাজ, একটা ফাংশন, একটা জায়গা।
 2. নাম দিয়ে ডুপ্লিকেট ধরা যায় না — আচরণ দিয়ে ধরতে হয় (ধাপ ১০-এ নামে মিল ০, তবু ডুপ্লিকেট আছে)।

@@ -69,6 +69,7 @@ node work/phase-k/test-build.js
 node work/phase-l/test-tool-loop.js
 node work/phase-m/test-auth.js
 node work/phase-n/test-provider-health.js
+node work/phase-o/test-api-integration.js
 ```
 
 সবগুলো Node built-ins দিয়ে চলে (Node 24)। কোনো ডেমো কোড নেই, কোডে বাংলা নেই, হিডেন চর ০টা (`tools/check-hidden-chars.py`)।
@@ -81,7 +82,7 @@ node work/phase-n/test-provider-health.js
 - `document/checklists/CHECKLIST-IMPLEMENTATION-RUN.md` — বাস্তবায়ন রানের চেকলিস্ট আর নিয়ম
 - `document/PLAN-V2-ARCHITECTURE.md` — পরিকল্পনা v2/v2.1, ফেজ A–K, নীতি §১০
 - `document/PUZZLE-NOTES.md` — এক ফাংশন, সব জায়গায় (৬০ টুকরো)
-- `document/phase-a/` … `document/phase-n/` — প্রতি ফেজের ডকুমেন্ট (PHASE-X-*.md)
+- `document/phase-a/` … `document/phase-o/` — প্রতি ফেজের ডকুমেন্ট (PHASE-X-*.md)
 - `document/FEATURE-GAP-CHECK.md` — পুরনো api.js-এর ১৩২ ফিচার/রুট লাইন বাই লাইন চেক (covered / present-not-wired / gap ৪৪)
 - `document/audit/` — ধাপ ১–১৫ (top-to-bottom অডিট) + অডিট চেকলিস্ট
 - `document/checklists/` — সব চেকলিস্ট (বাস্তবায়ন রান, অ্যাডাপ্টার, মূল চেকলিস্ট)
@@ -99,7 +100,8 @@ node work/phase-n/test-provider-health.js
 - `work/phase-l/` — টুল এক্সিকিউশন লুপ: chat → tool_calls → parse → dispatch (যাচাই) → execute → ফেরত (সর্বোচ্চ ৫ রাউন্ড); নিরাপদ গাণিতিক evaluator + get_time/calculate builtin এক্সিকিউটর + টেস্ট (২৯/২৯)
 - `work/phase-m/` — auth: users + api key (SHA-256 hash) + সেশন (expiry/revoke) + users CRUD + Bearer/x-api-key গার্ড + টেস্ট (৩৮/৩৮)
 - `work/phase-n/` — প্রোভাইডার ফলব্যাক + health ledger (up/down/cooldown) + rate-limit স্টেট (৪২৯) + টেস্ট (২৬/২৬)
-- `api.js` — নতুন পাতলা এন্ট্রি (৮২৭ লাইন): বুট লগ + `/health` + `/v1/chat/completions` (টুল লুপসহ) + `/v1/mission` + `/api/mission` (alias) + `/v1/models` + `/api/version` + `/api/rate-limit` + auth রুট + admin users (ফেজ D-র রাউটার/ভেরিফায়ার async-এ চালায় — এক্সিকিউটর নিজে sync, লাইভ সার্ভারে async ড্রাইভার লাগে)
+- `work/phase-o/` — API ইন্টিগ্রেশন: ২০টা GET রুট + `POST /api/normalize` (system/identity/domain/agents/tools-manifest/sessions/syllabus/ssot/memory/mcp-clients/clients/normalize-list/mcp-remote/mcp-external/admin-mcp-connections/status/config/verify-session) — সব Phase M auth-এর পেছনে; বুট ধাপ `integrate` + `mcp`; `identity.json` নতুন; rename-পরবর্তী ভাঙা পাথ ৩টা ঠিক + টেস্ট (৪৬/৪৬)
+- `api.js` — নতুন পাতলা এন্ট্রি (১,১৩৬ লাইন): বুট লগ + `/health` + `/v1/chat/completions` (টুল লুপসহ) + `/v1/mission` + `/api/mission` (alias) + `/v1/models` + `/api/version` + `/api/rate-limit` + auth রুট + admin users + ফেজ O-র ২১টা রুট (ফেজ D-র রাউটার/ভেরিফায়ার async-এ চালায় — এক্সিকিউটর নিজে sync, লাইভ সার্ভারে async ড্রাইভার লাগে)
 - `provider/` — প্রোভাইডার অ্যাডাপ্টার (openai/groq/gemini/ollama/opencode/llamacpp/custom) + নরমালাইজার + স্কিমা
 - `lib/` — env (SSOT), db-guard, fs-scope, model-choice, session, zc-log
 - `agent/` — ৯ এজেন্টের সংজ্ঞা (persona টেক্সটসহ)

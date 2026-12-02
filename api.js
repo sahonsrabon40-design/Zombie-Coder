@@ -95,6 +95,26 @@ const { createAuth } = require("./work/phase-m/auth");
 // #14, #15, #21, #77, #78, #127).
 const { createProviderHealth, resolveAllProviders } = require("./work/phase-n/provider-health");
 const { initNoteStore } = require("./lib/note-store");
+// Phase O: API integration — wires the present-not-wired modules into the
+// thin entry (read-only GET routes + POST /api/normalize). Each route calls
+// a module that already exists; nothing new is invented here.
+const { compactSystemInfo } = require("./lib/system-info");
+const { getIdentity } = require("./modules/system-identity");
+const { getDomainConfig, detectDomain } = require("./lib/domain-config");
+const { loadAgents } = require("./modules/agents");
+const { loadAgentFiles } = require("./agent/index");
+const { manifest: toolsManifest } = require("./tools/zombiebd/tools-manifest");
+const createSessionRegistry = require("./lib/session-registry");
+const { SessionStore } = require("./modules/sessions");
+const { createWorkingDirManager } = require("./work/phase-e/working-dir");
+const { createNodeFsSeam } = require("./work/phase-e/node-fs-seam");
+const { createProjectMemory } = require("./modules/project-memory");
+const { readSyllabus } = require("./modules/syllabus");
+const { workspaceFingerprint, readTextCached, ensureWorkspacePaths } = require("./modules/workspace");
+const { MCPClientManager } = require("./external-mcp/mcp-client");
+const externalMcp = require("./external-mcp/external-mcp");
+const { normalize, DIALECTS } = require("./normalizer/index");
+const { resolveSetting, ConfigError } = require("./modules/config");
 
 const VERSION = require("./package.json").version;
 const APP_ROOT = __dirname;
@@ -142,6 +162,14 @@ const state = {
   host: "",
   auth: null,
   health: null,
+  // Phase O (API integration): singletons created once at boot.
+  sessions: null,      // session registry (GET /api/clients, /api/sessions)
+  sessionStore: null,  // SessionStore (GET /api/sessions store stats)
+  mcp: null,           // MCP client manager (GET /api/mcp-clients)
+  workingDir: null,    // working-dir manager (GET /api/syllabus, /api/ssot, /api/memory)
+  projectMemory: null, // project memory (GET /api/memory)
+  identity: null,      // loaded identity.json (GET /identity; null = missing)
+  startedAt: "",
 };
 
 function loadPersonas(personasDir) {
@@ -156,6 +184,46 @@ function loadPersonas(personasDir) {
   }
   if (pool.length === 0) throw new Error("no personas in: " + personasDir);
   return { pool, byId };
+}
+
+// ─── Phase O helpers ───────────────────────────────────────────────────
+// Public agent shape: the persona (system-prompt text) is large and
+// server-side, so it is stripped from /api/agents. Admins get the full
+// rows from /api/admin/agents-status.
+function stripAgent(a) {
+  return {
+    id: a.id, name: a.name, model: a.model, role: a.role,
+    expertise: a.expertise, priority: a.priority, source: a.source,
+  };
+}
+
+// A config value is a secret when its key says so — never returned.
+function redactSecret(key, value) {
+  if (/KEY|TOKEN|SECRET|PASSWORD/i.test(String(key))) return "***";
+  return value;
+}
+
+// Resolve a project slug to its working directory (Phase E manager).
+// Returns the dir string, or null when the slug is missing/unknown.
+async function resolveProjectDir(slug) {
+  if (!slug || typeof slug !== "string") return null;
+  try {
+    const resolved = await state.workingDir.resolveProject(slug);
+    return resolved.workingDir;
+  } catch (_) {
+    return null;
+  }
+}
+
+// Load the merged agent list (DB + agent files). Returns { agents } or
+// { error } — both /api/agents routes share this instead of duplicating
+// the try/catch.
+function loadAgentsSafe() {
+  try {
+    return { agents: loadAgents({ db: state.db, fileAgents: loadAgentFiles }) };
+  } catch (e) {
+    return { error: e && e.message ? e.message : String(e) };
+  }
 }
 
 function loadAgentPrompt(agentId) {
@@ -530,6 +598,13 @@ function createServer() {
             "POST /api/auth/verify", "POST /api/auth/session", "POST /api/auth/logout",
             "GET /api/admin/users", "POST /api/admin/users",
             "GET /api/rate-limit", "POST /api/rate-limit/reset", "GET /api/admin/rate-limits",
+            "GET /api/system", "GET /identity", "GET /api/domain", "GET /status",
+            "GET /api/agents", "GET /api/admin/agents-status",
+            "GET /api/tools/manifest", "GET /api/normalize-list", "POST /api/normalize",
+            "GET /api/sessions", "GET /api/sessions/{id}", "GET /api/clients",
+            "GET /api/syllabus?project=<slug>", "GET /api/ssot?project=<slug>", "GET /api/memory?project=<slug>",
+            "GET /api/mcp-clients", "GET /api/mcp-remote", "GET /api/mcp-external",
+            "GET /api/admin/mcp-connections", "GET /api/config", "GET /api/verify-session",
           ],
         });
         return;
@@ -678,6 +753,201 @@ function createServer() {
         sendJson(res, out.status, out.body);
         return;
       }
+      // ── Phase O: API integration (read-only GET routes + POST /api/normalize).
+      // Every route below calls a module that already exists (present-not-
+      // wired, FEATURE-GAP-CHECK.md). All are behind Phase M auth; the
+      // admin ones additionally need role "admin".
+      if (req.method === "GET" && url.pathname === "/api/system") {
+        if (!requireAdmin()) return;
+        sendJson(res, 200, { ok: true, system: compactSystemInfo() });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/identity") {
+        if (!state.identity) {
+          sendJson(res, 503, { error: "identity-unavailable", reason: "identity.json is missing or invalid" });
+          return;
+        }
+        sendJson(res, 200, { ok: true, identity: state.identity });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/domain") {
+        if (!requireAdmin()) return;
+        sendJson(res, 200, { ok: true, domain: getDomainConfig(detectDomain(req.headers.host)) });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/agents") {
+        const loaded = loadAgentsSafe();
+        if (loaded.error) {
+          sendJson(res, 500, { error: loaded.error });
+          return;
+        }
+        sendJson(res, 200, { ok: true, agents: loaded.agents.map(stripAgent) });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/admin/agents-status") {
+        if (!requireAdmin()) return;
+        const loaded = loadAgentsSafe();
+        if (loaded.error) {
+          sendJson(res, 500, { error: loaded.error });
+          return;
+        }
+        sendJson(res, 200, { ok: true, agents: loaded.agents, note: "usage stats arrive with gap #22 (usage tracking)" });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/tools/manifest") {
+        // BUILTIN_TOOLS are objects ({name, description, ...}); the
+        // manifest takes name strings. External tools already carry
+        // fullName (server__tool).
+        const names = BUILTIN_TOOLS.map((t) => t.name).concat(externalMcp.getAllTools().map((t) => t.fullName));
+        sendJson(res, 200, { ok: true, manifest: toolsManifest(names) });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/sessions") {
+        sendJson(res, 200, {
+          ok: true,
+          sessions: state.sessions.readSessions(),
+          store: state.sessionStore.stats(),
+        });
+        return;
+      }
+      const sessionIdMatch = req.method === "GET" && url.pathname.match(/^\/api\/sessions\/([^/]+)$/);
+      if (sessionIdMatch) {
+        const found = state.sessions.readSessions().find((s) => s.id === sessionIdMatch[1]);
+        if (!found) {
+          sendJson(res, 404, { error: "session-not-found", id: sessionIdMatch[1] });
+          return;
+        }
+        sendJson(res, 200, { ok: true, session: found });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/syllabus") {
+        const dir = await resolveProjectDir(url.searchParams.get("project"));
+        if (!dir) {
+          sendJson(res, 404, { error: "project-not-found", hint: "pass ?project=<slug> of an existing project" });
+          return;
+        }
+        sendJson(res, 200, { ok: true, project: url.searchParams.get("project"), syllabus: readSyllabus(dir) });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/ssot") {
+        const dir = await resolveProjectDir(url.searchParams.get("project"));
+        if (!dir) {
+          sendJson(res, 404, { error: "project-not-found", hint: "pass ?project=<slug> of an existing project" });
+          return;
+        }
+        const wsPaths = ensureWorkspacePaths(dir);
+        sendJson(res, 200, {
+          ok: true,
+          project: url.searchParams.get("project"),
+          fingerprint: workspaceFingerprint(dir),
+          ssot: readTextCached(wsPaths.ssot),
+        });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/memory") {
+        const dir = await resolveProjectDir(url.searchParams.get("project"));
+        if (!dir) {
+          sendJson(res, 404, { error: "project-not-found", hint: "pass ?project=<slug> of an existing project" });
+          return;
+        }
+        // readState only: recent/search would trigger a legacy-file
+        // migration (and delete the legacy files) on a GET.
+        sendJson(res, 200, { ok: true, project: url.searchParams.get("project"), state: state.projectMemory.readState(dir) });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/mcp-clients") {
+        sendJson(res, 200, {
+          ok: true,
+          servers: state.mcp.listServers(),
+          tools: state.mcp.getAllExternalTools(),
+        });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/clients") {
+        const byClient = new Map();
+        for (const s of state.sessions.readSessions()) {
+          const key = s.client_id || "anonymous";
+          const prev = byClient.get(key);
+          if (!prev) {
+            byClient.set(key, { client_id: key, editor: s.editor || "unknown", last_seen: s.created_at || "", sessions: 1 });
+          } else {
+            prev.sessions += 1;
+            if (String(s.created_at || "") > String(prev.last_seen || "")) {
+              prev.last_seen = s.created_at;
+              prev.editor = s.editor || prev.editor;
+            }
+          }
+        }
+        sendJson(res, 200, { ok: true, clients: Array.from(byClient.values()) });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/normalize-list") {
+        sendJson(res, 200, { ok: true, dialects: DIALECTS, models: state.served });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/mcp-remote") {
+        sendJson(res, 200, { ok: true, servers: externalMcp.getStatus() });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/mcp-external") {
+        // The old dispatch split remote/external, but the module keeps one
+        // registry — both routes read the same status.
+        sendJson(res, 200, { ok: true, servers: externalMcp.getStatus() });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/admin/mcp-connections") {
+        if (!requireAdmin()) return;
+        sendJson(res, 200, {
+          ok: true,
+          external: externalMcp.getStatus(),
+          clients: state.mcp.listServers(),
+        });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/status") {
+        sendJson(res, 200, {
+          ok: true, server: "ZombieCoder", version: VERSION,
+          port: state.port, startedAt: state.startedAt,
+          uptimeSec: Math.floor(process.uptime()),
+        });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/config") {
+        if (!requireAdmin()) return;
+        const key = url.searchParams.get("key");
+        if (key) {
+          try {
+            const resolved = resolveSetting(key, { db: state.db });
+            sendJson(res, 200, { ok: true, key: resolved.key, value: redactSecret(resolved.key, resolved.value), source: resolved.source });
+          } catch (e) {
+            if (e instanceof ConfigError) {
+              sendJson(res, e.code === "ZC_CONFIG_MISSING" ? 404 : 400, { error: e.message, code: e.code });
+            } else {
+              throw e;
+            }
+          }
+          return;
+        }
+        const rows = state.db.prepare("SELECT key FROM settings ORDER BY key ASC").all();
+        sendJson(res, 200, { ok: true, keys: rows.map((r) => r.key), note: "values: GET /api/config?key=<key> (secrets are redacted)" });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/verify-session") {
+        const token = url.searchParams.get("token") || "";
+        const checked = state.auth.verifySession(token);
+        sendJson(res, 200, { verified: checked.ok, user: checked.ok ? checked.user : null, reason: checked.ok ? undefined : checked.reason });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/normalize") {
+        const body = await bodyOr400();
+        if (body === null) return;
+        if (body.raw === undefined || body.raw === null) {
+          sendJson(res, 400, { error: "raw is required" });
+          return;
+        }
+        sendJson(res, 200, normalize(body.raw, { dialect: body.dialect, provider: body.provider }));
+        return;
+      }
       sendJson(res, 404, { error: "not-found", path: url.pathname });
     })().catch((e) => {
       try {
@@ -800,6 +1070,48 @@ async function main() {
     state.personas = loaded.byId;
     return state.pool.length + " personas";
   });
+
+  // Phase O (API integration): create the singletons the new routes read.
+  // Nothing here touches the network or a provider — these are local
+  // registries, stores and managers.
+  bootStep("integrate", () => {
+    state.sessions = createSessionRegistry({ dataDir: paths.dataDir });
+    state.sessionStore = new SessionStore({ archiveDir: path.join(paths.dataDir, "sessions") });
+    state.mcp = new MCPClientManager(() => {});
+    const projectsRoot = path.join(paths.dataDir, "projects");
+    fs.mkdirSync(projectsRoot, { recursive: true });
+    state.workingDir = createWorkingDirManager({ root: projectsRoot, fs: createNodeFsSeam() });
+    // Project memory uses the gateway DB. Only readState is wired (safe);
+    // recent/search trigger a legacy-file migration and are NOT called
+    // from a GET, so a read can never delete user files.
+    state.projectMemory = createProjectMemory({ db: state.db });
+    try {
+      state.identity = getIdentity();
+    } catch (e) {
+      state.identity = null;
+    }
+    state.startedAt = new Date().toISOString();
+    return "sessions + mcp + working-dir + project-memory + identity" +
+      (state.identity ? "" : " (identity.json missing — /identity 503s)");
+  });
+
+  // External MCP servers: load only when configured (EXTERNAL_MCP_URLS
+  // or external-mcp/servers.json). Otherwise the list is honestly empty
+  // and no process is spawned. A load failure is soft — the gateway
+  // still boots; the routes report the error.
+  const mcpConfigured = !!process.env.EXTERNAL_MCP_URLS ||
+    fs.existsSync(path.join(APP_ROOT, "external-mcp", "servers.json"));
+  if (mcpConfigured) {
+    const tMcp = Date.now();
+    try {
+      const loaded = await externalMcp.loadAll();
+      bootLog("mcp", "ok", (loaded ? loaded.length : 0) + " servers", Date.now() - tMcp);
+    } catch (e) {
+      bootLog("mcp", "FAIL", (e && e.message ? e.message : String(e)) + " — continuing without external MCP", Date.now() - tMcp);
+    }
+  } else {
+    bootLog("mcp", "ok", "none configured");
+  }
 
   state.host = process.env.BIND_HOST || DEFAULTS.BIND_HOST;
   state.port = Number(process.env.PORT || DEFAULTS.PORT);

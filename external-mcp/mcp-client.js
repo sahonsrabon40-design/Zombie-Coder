@@ -469,22 +469,6 @@ class MCPClientManager {
     }
   }
 
-  // ─── Get Server Status ─────────────────────────────────────
-  getServerStatus(name) {
-    const server = this.servers.get(name);
-    if (!server) return null;
-    return {
-      name: server.name,
-      url: server.url,
-      transport: server.transport,
-      status: server.status,
-      tools: server.tools.length,
-      lastSeen: server.lastSeen,
-      error: server.error,
-    };
-  }
-
-  // ─── List All Servers ──────────────────────────────────────
   listServers() {
     return Array.from(this.servers.values()).map((s) => ({
       name: s.name,

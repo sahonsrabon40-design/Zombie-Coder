@@ -82,7 +82,8 @@ node work/api-integration/test-api-integration.js
 - `document/checklists/CHECKLIST-IMPLEMENTATION-RUN.md` — বাস্তবায়ন রানের চেকলিস্ট আর নিয়ম
 - `document/PLAN-V2-ARCHITECTURE.md` — পরিকল্পনা v2/v2.1, ফেজ A–K, নীতি §১০
 - `document/PUZZLE-NOTES.md` — এক ফাংশন, সব জায়গায় (৬০ টুকরো)
-- `document/foundation/` … `document/api-integration/` — প্রতি মডিউলের ডকুমেন্ট (PHASE-X-*.md — ফাইলের নাম ঐতিহাসিক, ফোল্ডার মডিউলের নামে)
+- `document/phase/` — সব ফেজের ডকুমেন্ট (PHASE-X-*.md — ২৩টা, এক ফোল্ডারে)
+- `document/foundation/` — এথিক্স মডিউল স্পেক + কনটেক্সট বাজেট
 - `document/FEATURE-GAP-CHECK.md` — পুরনো api.js-এর ১৩২ ফিচার/রুট লাইন বাই লাইন চেক (covered / present-not-wired / gap ৪৪)
 - `document/audit/` — ধাপ ১–১৫ (top-to-bottom অডিট) + অডিট চেকলিস্ট
 - `document/checklists/` — সব চেকলিস্ট (বাস্তবায়ন রান, অ্যাডাপ্টার, মূল চেকলিস্ট)

@@ -7,7 +7,7 @@
 ## ডকুমেন্টের জায়গা (২০২৬-১২-০২-এর পুনর্বিন্যাস)
 
 - সব ডকুমেন্ট `document/`-এর ভেতরে (ডক + রানবুক + রিপোর্ট) — রুটে শুধু `README.md`, এন্ট্রি (`api.js`, `start.js`, `start.sh`), কনফিগ (`package.json`), কোড ফোল্ডার (`work/foundation/` … `work/provider-health/`, `lib/`, `modules/`, `transport/`, `external-mcp/`, `bridge/`), `tools/`, `scripts/`।
-- ফেজের ডক: `document/foundation/` … `document/build/` (PHASE-X-*.md)।
+- ফেজের ডক: `document/phase/` (PHASE-X-*.md — ২৩টা, এক ফোল্ডারে)।
 - অডিটের ধাপ: `document/audit/` (STEP-01 … STEP-15 + অডিট চেকলিস্ট)।
 - চেকলিস্ট: `document/checklists/` (এই ফাইল, অ্যাডাপ্টার, মূল চেকলিস্ট)।
 - মূল ডক: `document/`-এর গোড়ায় (STATUS.md, PLAN-V2-ARCHITECTURE.md, PUZZLE-NOTES.md, RUNBOOK.md, TEST-PLAN.md, RESEARCH-BD-AGENT-MARKET.md)।

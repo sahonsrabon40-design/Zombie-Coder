@@ -1,6 +1,6 @@
 # Phase O — API Integration (read-only routes + POST /api/normalize)
 
-**Date:** 2026-12-02 · **Tests:** 46/46 (`work/api-integration/test-api-integration.js`) ·
+**Date:** 2026-12-02 · **Tests:** 46/46 (`tests/test-api-integration.js`) ·
 **Total suite:** 1,036 tests, 0 failed · **api.js:** 827 → 1,136 lines
 
 ## What this phase is
@@ -34,7 +34,7 @@ behind Phase M auth; the admin routes additionally need role `admin`.
 | `GET /api/admin/mcp-connections` (admin) | `getStatus()` + `listServers()` | |
 | `GET /status` | — | Lightweight `{ok, server, version, port, startedAt, uptimeSec}` |
 | `GET /api/config` (admin) | `modules/config.js` `resolveSetting` | `?key=` returns one value (secrets redacted); no key returns the settings-table keys only |
-| `GET /api/verify-session` | `work/auth/auth.js` `verifySession(token)` | Local session verify. The remote verify (`lib/session-verify.js`) is NOT wired — it takes a caller-controlled URL (SSRF) and must derive the URL server-side first |
+| `GET /api/verify-session` | `modules/auth/auth.js` `verifySession(token)` | Local session verify. The remote verify (`lib/session-verify.js`) is NOT wired — it takes a caller-controlled URL (SSRF) and must derive the URL server-side first |
 | `POST /api/normalize` | `normalizer/index.js` `normalize(raw, {dialect, provider})` | Body capped by the 1 MB `readBody` limit; `raw` is required; the raw input is never echoed back |
 
 ## Boot step: `integrate` (+ `mcp`)

@@ -15,7 +15,7 @@
 
 ## নতুন মডিউল
 
-- `work/build/build.js` — `createBuilder({ compiler, planGate, workingDir })`
+- `modules/build/build.js` — `createBuilder({ compiler, planGate, workingDir })`
   (কোরে require নেই, সব seam injected):
   - `build(plan, project, runSubtask)` — একটাই এন্ট্রি, async।
     রিপোর্ট ফেরত দেয়, ব্যর্থ প্ল্যান/সাবটাস্কে throw করে না —
@@ -40,7 +40,7 @@
     reasons, results, totalBudget, ceiling }` — `results`-এ চেষ্টা
     করা প্রতিটা সাবটাস্ক (done / run / verify + ভাঙা ফাইলের নাম ও
     errors)। `totalBudget`/`ceiling` প্ল্যান থেকে বয়ে যায়।
-- `work/build/node-check-seam.js` — `createNodeCheckSyntax()`:
+- `modules/build/node-check-seam.js` — `createNodeCheckSyntax()`:
   - `node --check` দিয়ে আসল সিনট্যাক্স যাচাই: টেক্সটে import/export
     থাকলে temp `.mjs` ফাইলে, না থাকলে temp `.js` ফাইলে লিখে node
     পার্স করে। ESM এখন প্রমাণিত পাস, অনুমান নয়।
@@ -61,7 +61,7 @@
   রিপোর্টে থাকে, হিসাব planner আর executor-এর। বিল্ডারের নিজের
   বাজেট-নিয়ম একটাই: ভাঙা সাবটাস্কে থামা, পরের সাবটাস্কের বাজেট
   না খরচ করা।
-- `work/mission` ছোঁয়া হয়নি — executor-এ বিল্ডার বসানো (guardedExecute
+- `modules/mission` ছোঁয়া হয়নি — executor-এ বিল্ডার বসানো (guardedExecute
   দিয়ে `dispatchMessage` ডাকা) মাইগ্রেশন আইটেম, zombiebd রিপোতে
   করতে হবে, ফেজ D-র বাকি আইটেমগুলোর মতো।
 
@@ -72,8 +72,8 @@
   নিয়ম না ব্যাখ্যা করা, কল না গোনা — তিনটাই উপরে সিদ্ধান্ত হিসেবে
   লেখা, লুকানো নয়)।
 - README drift ধরা পড়েছে: উপরের সারাংশের বুলেট ফেজ D ধাপ ১-এ
-  থেমে ছিল (E–J ছিল না), আর টেস্ট তালিকায় work/build ছিল না —
-  এই পুশে E–K-র বুলেট আর work/build-র টেস্ট তালিকা যোগ করা হয়েছে।
+  থেমে ছিল (E–J ছিল না), আর টেস্ট তালিকায় modules/build ছিল না —
+  এই পুশে E–K-র বুলেট আর modules/build-র টেস্ট তালিকা যোগ করা হয়েছে।
 
 ## যাচাই
 
@@ -89,7 +89,7 @@
 - আগের স্যুট আবার PASS (C ৫২, D1 ৪৯, D2 ৩৭, E1 ৭৩, E2 ৮২, F ৮৫,
   G ৮০, H ১৩৭, I ৯৭, J ১২৯, B-র ৫ স্যুট)। ফেজ A-র এখনো টেস্ট ফাইল
   নেই — খোলা আইটেম (পাজল টুকরো ৩৮)।
-- কোডে বাংলা ০ (Python regex, work/build-র ৩ ফাইল), হিডেন চর স্থির
+- কোডে বাংলা ০ (Python regex, modules/build-র ৩ ফাইল), হিডেন চর স্থির
   ২৪ (১২১ ফাইল স্ক্যান — আগের ২৪-ই, চেকারের নিজের homoglyph
   টেবিল)।
 

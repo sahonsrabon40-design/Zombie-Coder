@@ -21,7 +21,7 @@
 
 গার্ড অসামঞ্জস্য: ১৭৪৮৫–১৭৪৯৭ `if (MODELS_DB)` গার্ডে, কিন্তু ১৭৪৯৮, ১৭৫০২, ১৭৫০৮ গার্ড ছাড়া — DB না থাকলে ভেতরে ভাঙবে।
 
-## নতুন ক্রম (work/models/boot-wiring.js — `boot()`)
+## নতুন ক্রম (provider/models/boot-wiring.js — `boot()`)
 
 1. **DB খোলা** — caller-এর কাজ (`initModelsDb`-এর নিয়ম): ফাইল না থাকলে DB_BOOTSTRAP=১ ছাড়া fatal, `PRAGMA quick_check` (ভাঙা DB সারানো হয় না, রিপোর্ট হয়), WAL + `synchronous = NORMAL`, `busy_timeout` (ডিফল্ট ৫০০০ ms)। `boot()` খোলা db হ্যান্ডেল নেয় — নিজে খোলে না।
 2. **`loadModels(db)`** — `SELECT provider, name, api_model FROM models ORDER BY id ASC`। খালি থাকলে ঠিক আছে (সিড ভরবে) — প্রথম বুটে এটাই স্বাভাবিক।
@@ -91,7 +91,7 @@ servedModels-এর ক্রমের কারণেই `loadModelsFromDb`-এ
 
 ## টেস্ট (Node, in-memory DB)
 
-`work/models/test-boot-wiring.js` — সব PASS। সেটআপ: settings-এ opencode বন্ধ, custom1 DB রো (চাবি ENC-XXX, কাস্টম URL, models 'old')। প্রমাণ:
+`provider/models/test-boot-wiring.js` — সব PASS। সেটআপ: settings-এ opencode বন্ধ, custom1 DB রো (চাবি ENC-XXX, কাস্টম URL, models 'old')। প্রমাণ:
 
 - modelsSeeded ২ (groq c + custom1 x); বন্ধ opencode-র a/b সিড হয়নি — ফিক্স ২-এর প্রমাণ।
 - opencode রো `enabled = 0` (মিরর বন্ধ অবস্থা বাঁচিয়েছে) — ফিক্স ১-এর প্রমাণ।

@@ -18,13 +18,13 @@
 - একই নিয়ম capability-তে: অচেনা মানে deny — “DB ভেটো দেয়নি বলে allow” আর নয়।
 
 ## ৩ — যা বানানো হলো
-- `work/models/model-registry.js` — কম্পোনেন্ট (কোনো require নেই, DB handle প্যারামিটার হিসেবে আসে):
+- `provider/models/model-registry.js` — কম্পোনেন্ট (কোনো require নেই, DB handle প্যারামিটার হিসেবে আসে):
   - `resolveModel({ served, preferred, envModel })` — পছন্দেরটা → ENV-টা → `{ ok: false }`। list[0] নেই।
   - `resolveUtilityModel({ served, envModel })` — ENV-টা → `{ ok: false }`। candidates[0] নেই।
   - `supportsCapability({ db, providerId, modelName, mode })` — DB নেই / রো নেই / NULL / অচেনা mode / কোয়েরি ব্যর্থ → সব `false`। শুধু 1/true/"1" → `true`।
   - `capabilitiesFor({ base, db, providerId, modelName })` — বেস && supports (tools/media/stream)।
-- `work/models/test-model-registry.js` — ইন-মেমোরি DB দিয়ে ১৮টি assertion, সব PASS।
-- `work/foundation/db-schema.sql`-এ models টেবিল যোগ করা হয়েছে (কলাম: api.js ১২২১ + মাইগ্রেশন ১৩১৭-১৩২৮ অনুযায়ী — enabled, pinned, supports_tools/media/stream সহ)।
+- `provider/models/test-model-registry.js` — ইন-মেমোরি DB দিয়ে ১৮টি assertion, সব PASS।
+- `lib/foundation/db-schema.sql`-এ models টেবিল যোগ করা হয়েছে (কলাম: api.js ১২২১ + মাইগ্রেশন ১৩১৭-১৩২৮ অনুযায়ী — enabled, pinned, supports_tools/media/stream সহ)।
 
 ## ৪ — বদলাতে হবে (প্রজেক্ট রিপোতে — ভাইয়ার অনুমোদন লাগবে)
 - `lib/model-choice.js` লাইন ২২: `return list.length ? list[0] : ""` → `return ""`। আর ফাইলের কমেন্ট (২-৭) বদলাতে হবে — “চালিয়ে যাও” দর্শন আর নয়।
@@ -35,7 +35,7 @@
 
 ## ৫ — মডেল সিড (ধাপ ২-এর কাজ)
 - ENV-ই মডেলের উৎস — `syncEnvModelsToDb` আগেই আছে (api.js-এর ভেতরে)। রিমোট ফলব্যাক (`ensureModelsRegistry`) একটাই-সিড সিদ্ধান্তে মুছবে।
-- ধাপ ২: ENV লিস্ট থেকে models টেবিলে upsert করা নিজস্ব মডিউল (`work/models/models-seed.js`) — api.js-এর ভেতর থেকে বের করে আনা।
+- ধাপ ২: ENV লিস্ট থেকে models টেবিলে upsert করা নিজস্ব মডিউল (`provider/models/models-seed.js`) — api.js-এর ভেতর থেকে বের করে আনা।
 - OpenCode URL অসঙ্গতি (`.env.example`: inference/openai/v1 বনাম `provider/defaults.js`: zen/v1) এখনো UNVERIFIED — কম্পোনেন্ট endpoint DB/ENV থেকে নেয়, কোনোটাই হার্ডকোড করে না।
 
 ## ৬ — যাচাই

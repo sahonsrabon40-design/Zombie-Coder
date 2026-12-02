@@ -2,7 +2,7 @@
 
 ## যা পাওয়া গেছে (ফেজ D-র আকৃতি)
 
-- ফেজ D-র executor (`work/mission/mission-executor.js`) কাঁচা ইনপুট থেকে সরাসরি
+- ফেজ D-র executor (`modules/mission/mission-executor.js`) কাঁচা ইনপুট থেকে সরাসরি
   মিশন চালায়: `selectMissionAgents` দিয়ে এজেন্ট বাছে, বাজেট চেক করে,
   phase1 → debate → challenge → combine। কাজ ভাগ করার কোনো ধাপ নেই —
   সাবটাস্ক বলে কিছু নেই, মালিক বলে কিছু নেই, ক্রম বলে কিছু নেই।
@@ -14,7 +14,7 @@
 
 ## নতুন মডিউল
 
-- `work/planning/planning.js` — `createPlanner({ pool, selectMissionAgents, budget })`
+- `modules/planning/planning.js` — `createPlanner({ pool, selectMissionAgents, budget })`
   (কোরে require নেই, সব seam injected):
   - `createPlan(goal, opts)` — একটাই এন্ট্রি। `opts.subtasks` না দিলে
     selector দিয়ে derive করে; দিলে validate করে (কলারের দেওয়া

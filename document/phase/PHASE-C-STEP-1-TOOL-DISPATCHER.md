@@ -61,7 +61,7 @@
   ধাপ ১-এ `supportsCapability` fail-closed করা হয়েছে, কিন্তু এই গেটটা এখনো
   allow — দুই গেটের মত এখনো মেলে না (পাজল টুকরো ২৪)।
 
-## নতুন মডিউল (`work/tool-dispatcher/`)
+## নতুন মডিউল (`modules/tool-dispatcher/`)
 
 ### `tool-dispatcher.js`
 
@@ -112,7 +112,7 @@
 
 ## মাপা ফল (টেস্ট)
 
-`work/tool-dispatcher/test-tool-dispatcher.js` — **৫২টা PASS, ০ fail**:
+`modules/tool-dispatcher/test-tool-dispatcher.js` — **৫২টা PASS, ০ fail**:
 
 - সেশন: editor-এ ২৮, web-chat-এ শুধু `web_search`, privileged ছাড়া ১৬,
   disabled বাদ, খালি সেশনে `null`।

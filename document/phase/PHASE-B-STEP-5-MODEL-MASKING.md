@@ -33,16 +33,16 @@
 কল হয়: আসল মডেলে, প্রোভাইডারের কাছে
 ```
 
-- `work/foundation/personas/*.json`: `modelId` এখন alias; `modelReal` আসল নাম (সার্ভার-সাইড)। স্কিমা বদলের নোট ধাপ ২-এর ডকে।
-- `work/foundation/bootstrap-seed.js`: যাচাই এখন `meta.modelReal === agent.model`; alias uniqueness `assertUniqueAliases` দিয়ে; agents টেবিলে `alias` কলাম (db-schema.sql-এ যোগ, ensureColumns-এও)।
-- `work/models/model-mask.js`:
+- `lib/foundation/personas/*.json`: `modelId` এখন alias; `modelReal` আসল নাম (সার্ভার-সাইড)। স্কিমা বদলের নোট ধাপ ২-এর ডকে।
+- `lib/foundation/bootstrap-seed.js`: যাচাই এখন `meta.modelReal === agent.model`; alias uniqueness `assertUniqueAliases` দিয়ে; agents টেবিলে `alias` কলাম (db-schema.sql-এ যোগ, ensureColumns-এও)।
+- `provider/models/model-mask.js`:
   - `assertUniqueAliases(personas)` — alias না থাকলে বা ডুপ্লিকেট হলে throw।
   - `resolveAlias({db, alias})` — agents.alias → agents.model → models টেবিলে (provider, apiModel)। ফল: `{ok:true, provider, name, apiModel}` বা `{ok:false, reason}` — `unknown-alias` / `no-alias` / `model-not-seeded` / `ambiguous-model`। **ambiguous নিয়ম:** একই মডেল নাম দুই প্রোভাইডারে থাকলে fail — অনুমান করে একটা বেছে নেওয়া যাবে না। মডেল নাম প্রোভাইডার জুড়ে একটাই হতে হবে, নয়তো alias-এ প্রোভাইডার বাঁধতে হবে (এখনো সিদ্ধান্ত হয়নি)।
   - `checkLeak(text, realNames)` — assembled prompt-এ আসল নাম আছে কিনা স্ক্যান করে (case-insensitive substring); পেলে `{ok:false, leaked:[...]}`। সীমা: substring ম্যাচ — আসল নাম লম্বা qualified নাম বলে ভুল ধরা প্রায় হয় না; এটা গেট, প্রমাণ নয়।
 
 ## টেস্ট (Node, in-memory DB + CLI)
 
-`work/models/test-model-mask.js` — সব PASS:
+`provider/models/test-model-mask.js` — সব PASS:
 - resolveAlias: জানা alias → provider+name+apiModel; অচেনা → unknown-alias; খালি → no-alias; মডেল সিড না থাকলে → model-not-seeded; দুই প্রোভাইডারে এক নাম → ambiguous-model; db না থাকলে throw।
 - checkLeak: আসল নাম থাকলে (বড় হাতের হলেও) leaked; পরিষ্কার prompt → ok।
 - assertUniqueAliases: ডুপ্লিকেট → throw, বার্তায় দুই এজেন্টের id।

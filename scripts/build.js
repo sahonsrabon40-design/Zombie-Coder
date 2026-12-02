@@ -117,7 +117,6 @@ const COPY_DIRS = [
   "deploy",
   "scripts",
   "tests",
-  "work",
 ];
 
 // start.js is the launcher and stays at the repo root. It is deliberately not

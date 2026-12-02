@@ -1,8 +1,8 @@
 # Phase M — Auth (P0 gaps #120–123)
 
 **তারিখ:** ২০২৬-১২-০২
-**ফাইল:** `work/auth/auth.js`, `work/auth/test-auth.js`,
-`work/foundation/db-schema.sql` (users + sessions টেবিল যোগ)
+**ফাইল:** `modules/auth/auth.js`, `modules/auth/test-auth.js`,
+`lib/foundation/db-schema.sql` (users + sessions টেবিল যোগ)
 **টেস্ট:** ৩৮/৩৮ পাস
 
 ## যা ছিল না

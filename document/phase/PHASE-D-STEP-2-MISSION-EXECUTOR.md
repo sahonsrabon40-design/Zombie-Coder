@@ -9,7 +9,7 @@
 - এই ধাপে zombiebd-র কোড নতুন করে পড়া হয়নি — ধাপ ১-এর মাইগ্রেশন তালিকাই
   বাস্তবায়ন করা হয়েছে রেফারেন্সে। api.js-এ বসানো এখনো ভাইয়ার কাজ।
 
-## নতুন মডিউল (`work/mission/`)
+## নতুন মডিউল (`modules/mission/`)
 
 ### `mission-executor.js`
 
@@ -51,7 +51,7 @@
 
 ## মাপা ফল (টেস্ট)
 
-`work/mission/test-mission-executor.js` — **৩৭টা PASS, ০ fail**:
+`modules/mission/test-mission-executor.js` — **৩৭টা PASS, ০ fail**:
 
 - ডিসপ্যাচ: chat → code-guru, ঠিক ১ কল, verification-সহ pass; mission →
   ৪ এজেন্ট (bug-hunter + perf-wizard + security-hero + qa-tyrant),

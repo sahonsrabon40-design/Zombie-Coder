@@ -3,14 +3,14 @@
 বিসমিল্লাহ। এই ধাপে এজেন্টের ডুপ্লিকেট সরিয়ে এথিক্স তৈরি করে সঠিকভাবে import করা হয়েছে — রেফারেন্স বাস্তবায়ন হিসেবে Zombie-Coder-এ (zombiebd কোডে হাত দেওয়া হয়নি, read-only নিয়ম)।
 
 ## ১ — কী সরানো হলো (ডুপ্লিকেট)
-- “প্রমাণ ছাড়া দাবি নয়” — ৫-৬ ভাবে ৫-৬ ফাইলে লেখা ছিল → এখন `work/foundation/ethics-rules.json`-এ **১ বার** (ethics-1)।
+- “প্রমাণ ছাড়া দাবি নয়” — ৫-৬ ভাবে ৫-৬ ফাইলে লেখা ছিল → এখন `lib/foundation/ethics-rules.json`-এ **১ বার** (ethics-1)।
 - বাকি শেয়ার নিয়ম (ethics-2..6) একইভাবে এক জায়গায়: সত্য বলো, গোপন জিনিস প্রকাশ নয়, ছোট-বড় ক্রেতা সমান, পরিমাপ ছাড়া উন্নতির দাবি নয়, ঐকমত্য প্রমাণ নয়।
 - পার্সোনা ফাইলে এখন শুধু ডোমেইন-নির্দিষ্ট নিয়ম থাকবে (যেমন security-hero-র “secret প্রকাশ নয়”, CX-এর “ভুল দাম বলো না”) — সেগুলো `forbidden[]`-তে গেছে।
 
 ## ২ — কী বানানো হলো
-- `work/foundation/ethics.js` — শেয়ার মডিউল (Node বিল্ট-ইন শুধু, কোনো গ্লোবাল ডিপেন্ডেন্সি নয়)। `load()` একবার নিয়ম পড়ে, `rulesFor(agent)` শেয়ার + নিজের নিয়ম দেয়, `checkClaim()` প্রমাণ ছাড়া দাবি আটকায়, `checkTool()` allowlist-এর বাইরে টুল আটকায়, `checkSecrets()` গোপন জিনিস আটকায়।
-- `work/foundation/ethics-rules.json` — ৬টি শেয়ার নিয়ম, ৭৫৯ বাইট।
-- `work/foundation/personas/*.json` — ৯টা পার্সোনা, ডোমেইন মেটাডাটা সহ: `id, name, role, domain, triggers[], tools[], forbidden[], requires[], modelId, provider, priority`।
+- `lib/foundation/ethics.js` — শেয়ার মডিউল (Node বিল্ট-ইন শুধু, কোনো গ্লোবাল ডিপেন্ডেন্সি নয়)। `load()` একবার নিয়ম পড়ে, `rulesFor(agent)` শেয়ার + নিজের নিয়ম দেয়, `checkClaim()` প্রমাণ ছাড়া দাবি আটকায়, `checkTool()` allowlist-এর বাইরে টুল আটকায়, `checkSecrets()` গোপন জিনিস আটকায়।
+- `lib/foundation/ethics-rules.json` — ৬টি শেয়ার নিয়ম, ৭৫৯ বাইট।
+- `lib/foundation/personas/*.json` — ৯টা পার্সোনা, ডোমেইন মেটাডাটা সহ: `id, name, role, domain, triggers[], tools[], forbidden[], requires[], modelId, provider, priority`।
 - **সংশোধন (ফেজ B ধাপ ৫-এ — মাস্কিং):** `modelId` এখন **alias** (এজেন্ট যা দেখে — যেমন `code-arch`), আসল মডেল নাম আর `modelId`-তে নেই। আসল নাম এখন `modelReal` ফিল্ডে (সার্ভার-সাইড)। সিড যাচাই করে `modelReal === agent.model`। alias টেবিল ফেজ B ধাপ ৫-এর ডকে।
 - `document/foundation/CONTEXT-BUDGET.md` — বাজেট লেজার (বাইট মাপা, টোকেন আনুমানিক)।
 

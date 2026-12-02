@@ -10,8 +10,8 @@ api.js-এ ইতিমধ্যে “PHASE A” সিড আছে — `seedA
 6. **রিমোট ফলব্যাক:** টেবিল খালি থাকলে `seedRegistryFromRemote()` — REGISTRY_REMOTE_URL থেকে registry.seed.json ডাউনলোড করে। বুটের সময় নেটওয়ার্ক নির্ভরতা — সিডের কাজ নয়, আলাদা ধাপ হিসেবে থাকা উচিত।
 
 ## ২ — যা বানানো হলো
-- `work/foundation/db-schema.sql` — নতুন DB-র লক্ষ্য স্কিমা: agents টেবিল (আগের ৯ কলাম + ৬ নতুন: domain, triggers, tools, forbidden, requires, provider) + নতুন `ethics_rules` টেবিল। models/providers টেবিল api.js-এর — আবার লেখা হয়নি।
-- `work/foundation/bootstrap-seed.js` — নিজস্ব মডিউল (Node বিল্ট-ইন শুধু: fs, path, node:sqlite; গ্লোবাল কিছু নয়)।
+- `lib/foundation/db-schema.sql` — নতুন DB-র লক্ষ্য স্কিমা: agents টেবিল (আগের ৯ কলাম + ৬ নতুন: domain, triggers, tools, forbidden, requires, provider) + নতুন `ethics_rules` টেবিল। models/providers টেবিল api.js-এর — আবার লেখা হয়নি।
+- `lib/foundation/bootstrap-seed.js` — নিজস্ব মডিউল (Node বিল্ট-ইন শুধু: fs, path, node:sqlite; গ্লোবাল কিছু নয়)।
   - পাথ সব ENV থেকে (DB_PATH, AGENTS_DIR, PERSONAS_DIR, ETHICS_PATH, SCHEMA_PATH), ডিফল্ট নিজের __dirname থেকে — হার্ডকোড পাথ নয়।
   - প্রবাহ: ENV → জায়গা খুঁজো → DB খোলো → স্কিমা চালাও → পুরনো DB-তে নতুন কলাম যোগ করো (PRAGMA দেখে) → এজেন্ট ফাইল + পার্সোনা JSON পড়ে upsert করো → এথিক্স নিয়ম upsert করো।
   - **upsert, সিড-একবার নয়:** দ্বিতীয়বার চালালেও ৯-ই থাকে, ডুপ্লিকেট হয় না; ফাইল বদলালে DB-ও বদলায়।
@@ -35,7 +35,7 @@ api.js-এ ইতিমধ্যে “PHASE A” সিড আছে — `seedA
 
 ## ৬ — সংশোধন (ফেজ B ধাপ ৪-এ)
 
-আগে `bootstrap-seed.js` শুধু CLI স্ক্রিপ্ট ছিল — require করলেই `main()` চলত, বুট থেকে ডাকা যেত না। এখন `seed({db, schemaPath, agentsDir, personasDir, ethicsPath})` এক্সপোর্ট করে — খোলা db হ্যান্ডেল নেয়, নিজে খোলে না, বন্ধও করে না। CLI আচরণ একই (`require.main === module` গার্ড; `node bootstrap-seed.js` চালিয়ে `{"ok": true, agents: 2, rules: 6}` — রিগ্রেশন টেস্টে প্রমাণ)। বুট ওয়্যারিং (`work/models/boot-wiring.js`) এই `seed()`-কেই ডাকে।
+আগে `bootstrap-seed.js` শুধু CLI স্ক্রিপ্ট ছিল — require করলেই `main()` চলত, বুট থেকে ডাকা যেত না। এখন `seed({db, schemaPath, agentsDir, personasDir, ethicsPath})` এক্সপোর্ট করে — খোলা db হ্যান্ডেল নেয়, নিজে খোলে না, বন্ধও করে না। CLI আচরণ একই (`require.main === module` গার্ড; `node bootstrap-seed.js` চালিয়ে `{"ok": true, agents: 2, rules: 6}` — রিগ্রেশন টেস্টে প্রমাণ)। বুট ওয়্যারিং (`provider/models/boot-wiring.js`) এই `seed()`-কেই ডাকে।
 
 ## ৫ — সিদ্ধান্ত: একটাই ডাটাবেজ, একটাই সিড, লেগেসি নয় (ভাইয়ার কথা, ২০২৬-১১-৩০)
 ভাইয়া ঠিক করেছেন: তোর ডাটাবেস আর পুরনো ডাটাবেস আলাদা নয় — একটাই সত্য, একটাই ডাটাবেজ। এখন ইঞ্জিনিয়ার তুই নিজে, তাই লেগেসি রাখার দরকার নেই — সময়ের বিবর্তনে লেগেসি গলার কাঁটা হবে। মাল্টিপল সিড রাখা যাবে না — একটাই, এক জায়গা থেকেই এজেন্টের ডেটা স্টোর হবে।

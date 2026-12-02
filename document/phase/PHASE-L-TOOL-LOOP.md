@@ -1,7 +1,7 @@
 # Phase L — Tool Execution Loop (P0 gap #23) + Agent-Call Parsing (P2 gap #39)
 
 **তারিখ:** ২০২৬-১২-০২
-**ফাইল:** `work/tool-loop/tool-loop.js`, `work/tool-loop/test-tool-loop.js`
+**ফাইল:** `modules/tool-loop/tool-loop.js`, `modules/tool-loop/test-tool-loop.js`
 **টেস্ট:** ২৯/২৯ পাস
 
 ## যা ছিল না

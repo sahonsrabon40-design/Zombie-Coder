@@ -1,7 +1,7 @@
 # Phase N — Provider Fallback + Health + Rate-Limit (P1 gaps #14, #15, #21, #77, #78, #127)
 
 **তারিখ:** ২০২৬-১২-০২
-**ফাইল:** `work/provider-health/provider-health.js`, `work/provider-health/test-provider-health.js`
+**ফাইল:** `provider/provider-health/provider-health.js`, `provider/provider-health/test-provider-health.js`
 **টেস্ট:** ২৬/২৬ পাস
 
 ## যা ছিল না

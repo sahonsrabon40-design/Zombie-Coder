@@ -11,13 +11,13 @@
 - **ব্যর্থতা চুপচাপ:** syncModelsToDb-র বাইরের try/catch WARN লগ দিয়ে `{ok:false}` দেয়; providers মিররের ভেতরের try/catch ব্যর্থ হলেও মডেল সিড চলতে থাকে — কেউ জানতে পারে না মিরর ভেঙেছে।
 
 ## ২ — যা বানানো হলো
-- `work/models/models-seed.js` — শুধু মডেল সিড (Node বিল্ট-ইন ছাড়া কিছু নয়; DB handle আর provider লিস্ট প্যারামিটার হিসেবে আসে):
+- `provider/models/models-seed.js` — শুধু মডেল সিড (Node বিল্ট-ইন ছাড়া কিছু নয়; DB handle আর provider লিস্ট প্যারামিটার হিসেবে আসে):
   - `parseModelsEnv` / `parseCustomModelsEnv` — api.js-এর পার্সার, একই নিয়ম।
   - `seedModels({ db, providers })` — প্রতিটা প্রোভাইডারের মডেল upsert করে; খালি লিস্ট বাদ যায়; নাম/apiModel না থাকলে **জোরে ব্যর্থ হয়** (throw)।
   - stale রো মুছে ফেলে (`updated_at < now`, pinned=0); pinned রো **মুছে না, গুনে জানায়** (`pinnedKept`) — রিমোট সিডের পুরনো রো চুপচাপ মুছে ফেলা যাবে না, ওটা অ্যাডমিনের সিদ্ধান্ত।
   - ENV-তে কোনো মডেল না থাকলে `{ ok: false, reason: "no-models-in-env" }` — খালি সাফল্য নয়।
   - রিমোট ডাউনলোড নেই; হার্ডকোড প্রোভাইডার/মডেল নাম নেই।
-- `work/models/test-models-seed.js` — ইন-মেমোরি DB (db-schema.sql দিয়েই বানানো) দিয়ে টেস্ট, সব PASS: পার্সার ৪, সিড ৩ রো, দ্বিতীয় চালায় apiModel বদল + stale মুছে যাওয়া + pinned বেঁচে থাকা, খালি ENV-তে fail, db না থাকলে throw, নামহীন মডেলে throw।
+- `provider/models/test-models-seed.js` — ইন-মেমোরি DB (db-schema.sql দিয়েই বানানো) দিয়ে টেস্ট, সব PASS: পার্সার ৪, সিড ৩ রো, দ্বিতীয় চালায় apiModel বদল + stale মুছে যাওয়া + pinned বেঁচে থাকা, খালি ENV-তে fail, db না থাকলে throw, নামহীন মডেলে throw।
 
 ## ৩ — সূক্ষ্ম জিনিস (টেস্টে ধরা পড়েছে)
 - Stale নির্ণয় দেয়াল-ঘড়ির উপর নির্ভর করে (`updated_at < now`)। একই মিলিসেকেন্ডে দুবার সিঙ্ক করলে কিছুই stale হয় না — আসল কোডেও একই আচরণ। সিঙ্ক সাধারণত মিনিটের ব্যবধানে চলে, তাই বাস্তবে সমস্যা নয় — কিন্তু জানা থাকা দরকার।

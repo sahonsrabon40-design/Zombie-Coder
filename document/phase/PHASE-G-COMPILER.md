@@ -7,9 +7,9 @@
 
 ## নতুন
 
-- `work/compiler/compiler.js` — `createCompiler({ workingDir, checkSyntax, validateSkill })`, একটাই এন্ট্রি `compile(project, relPath)`। কোরে require নেই (static টেস্টে প্রমাণ)। রিপোর্ট: `{ project, file, ok, verdict, checks: [{ name, ok, severity, line?, code?, message }], errors, warnings }`। `ok` সত্যি শুধু যখন অন্তত একটা চেক চলেছে আর কোনো error-সীভেরিটির চেক ফেল করেনি — warning ফেল করলে verdict বদলায় না।
-- `work/compiler/node-syntax-seam.js` — `createNodeSyntaxChecker()`, `node:vm` new Script-এর পাতলা মোড়ক: ফাইল চালায় না, শুধু কম্পাইল করে — সিনট্যাক্স ভুল আসল পার্স ভুল, আসল লাইন নম্বর সহ (error stack-এর প্রথম লাইন `file.js:3` থেকে পড়া)।
-- `work/compiler/test-compiler.js` — টেস্ট ৮০/৮০ PASS।
+- `modules/compiler/compiler.js` — `createCompiler({ workingDir, checkSyntax, validateSkill })`, একটাই এন্ট্রি `compile(project, relPath)`। কোরে require নেই (static টেস্টে প্রমাণ)। রিপোর্ট: `{ project, file, ok, verdict, checks: [{ name, ok, severity, line?, code?, message }], errors, warnings }`। `ok` সত্যি শুধু যখন অন্তত একটা চেক চলেছে আর কোনো error-সীভেরিটির চেক ফেল করেনি — warning ফেল করলে verdict বদলায় না।
+- `modules/compiler/node-syntax-seam.js` — `createNodeSyntaxChecker()`, `node:vm` new Script-এর পাতলা মোড়ক: ফাইল চালায় না, শুধু কম্পাইল করে — সিনট্যাক্স ভুল আসল পার্স ভুল, আসল লাইন নম্বর সহ (error stack-এর প্রথম লাইন `file.js:3` থেকে পড়া)।
+- `modules/compiler/test-compiler.js` — টেস্ট ৮০/৮০ PASS।
 
 ## চেকগুলো (ক্রমে)
 

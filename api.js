@@ -6,20 +6,20 @@
 // This REPLACES the old 19,053-line api.js monolith. The old file held
 // everything inline: env, routing, providers, agents, tools, memory,
 // syllabus, HTTP. This file holds almost nothing: it boots the modules
-// (work/ + provider/ + lib/) and serves HTTP. If a module is correct,
+// (lib/ + modules/ + provider/) and serves HTTP. If a module is correct,
 // it is imported here; nothing that lives in a module stays here.
 //
 // Flow (the main stream, nothing else):
-//   user input -> routeSingle (work/mission) -> provider chat (provider/)
-//   -> tool loop (work/tool-loop, when the model calls a tool) ->
-//   verifySingle (work/mission) -> user. Mission input takes the mission
+//   user input -> routeSingle (modules/mission) -> provider chat (provider/)
+//   -> tool loop (modules/tool-loop, when the model calls a tool) ->
+//   verifySingle (modules/mission) -> user. Mission input takes the mission
 //   path: selectMissionAgents -> parallel calls -> debate/challenge ->
 //   combiner -> user. The Phase D executor itself is SYNCHRONOUS by
 //   design (its runAgent seam returns a string); a live server cannot
 //   call a network provider synchronously, so this entry drives the
 //   same router/verifier pieces ASYNCHRONOUSLY. The executor stays the
 //   reference for the sync path (tests); the entry is the async driver.
-//   Provider calls fall back (work/provider-health): every provider that serves
+//   Provider calls fall back (provider/provider-health): every provider that serves
 //   the model is tried in priority order, skipping unhealthy and
 //   rate-limited ones.
 //
@@ -39,7 +39,7 @@
 //   PORT, BIND_HOST, DATA_DIR — server + data.
 //   <PROVIDER>_MODELS — models per provider, e.g. GROQ_MODELS,
 //     GEMINI_MODELS, OLLAMA_MODELS (comma-separated, parsed by
-//     work/models/models-seed.js). No models in env = no models served,
+//     provider/models/models-seed.js). No models in env = no models served,
 //     and /v1 fails cleanly with model-not-found instead of guessing.
 //   <PROVIDER>_BASE, <PROVIDER>_API_KEY — provider endpoint + key,
 //     e.g. GROQ_BASE, GROQ_API_KEY (provider/defaults.js).
@@ -66,34 +66,34 @@ const http = require("http");
 const { DatabaseSync } = require("node:sqlite");
 
 const { loadProcessEnv, DEFAULTS } = require("./lib/env");
-const { boot } = require("./work/models/boot-wiring");
-const { parseModelsEnv } = require("./work/models/models-seed");
+const { boot } = require("./provider/models/boot-wiring");
+const { parseModelsEnv } = require("./provider/models/models-seed");
 const { listCustomNumbers } = require("./provider/custom");
-const { resolveModel } = require("./work/models/model-registry");
+const { resolveModel } = require("./provider/models/model-registry");
 const { configForId, chat, setDatabase } = require("./provider/index");
 const {
   routeSingle,
   selectMissionAgents,
   verifySingle,
   verifyCodeClaims,
-} = require("./work/mission/mission-router");
+} = require("./modules/mission/mission-router");
 const {
   MAX_DEBATE_ROUNDS,
   MAX_CHALLENGE_ROUNDS,
-} = require("./work/mission/mission-executor");
+} = require("./modules/mission/mission-executor");
 // Phase C: one dispatcher tool per session (the model never sees the catalog).
-const { createSession, buildDispatcherTool, dispatch } = require("./work/tool-dispatcher/tool-dispatcher");
+const { createSession, buildDispatcherTool, dispatch } = require("./modules/tool-dispatcher/tool-dispatcher");
 // Phase L: the tool execution loop (P0 gap #23) + safe builtin tools.
 const {
   createToolLoop,
   createBuiltinExecutor,
   BUILTIN_TOOLS,
-} = require("./work/tool-loop/tool-loop");
+} = require("./modules/tool-loop/tool-loop");
 // Phase M: auth (P0 gaps #120-123) — users, api keys, sessions.
-const { createAuth } = require("./work/auth/auth");
+const { createAuth } = require("./modules/auth/auth");
 // Phase N: provider fallback + health ledger + rate-limit state (P1 gaps
 // #14, #15, #21, #77, #78, #127).
-const { createProviderHealth, resolveAllProviders } = require("./work/provider-health/provider-health");
+const { createProviderHealth, resolveAllProviders } = require("./provider/provider-health/provider-health");
 const { initNoteStore } = require("./lib/note-store");
 // Phase O: API integration — wires the present-not-wired modules into the
 // thin entry (read-only GET routes + POST /api/normalize). Each route calls
@@ -106,8 +106,8 @@ const { loadAgentFiles } = require("./agent/index");
 const { manifest: toolsManifest } = require("./tools/zombiebd/tools-manifest");
 const createSessionRegistry = require("./lib/session-registry");
 const { SessionStore } = require("./modules/sessions");
-const { createWorkingDirManager } = require("./work/web/working-dir");
-const { createNodeFsSeam } = require("./work/web/node-fs-seam");
+const { createWorkingDirManager } = require("./modules/web/working-dir");
+const { createNodeFsSeam } = require("./modules/web/node-fs-seam");
 const { createProjectMemory } = require("./modules/project-memory");
 const { readSyllabus } = require("./modules/syllabus");
 const { workspaceFingerprint, readTextCached, ensureWorkspacePaths } = require("./modules/workspace");
@@ -980,10 +980,10 @@ async function main() {
       : path.join(APP_ROOT, "data");
     paths.dataDir = dataDir;
     paths.dbPath = path.join(dataDir, "models.db");
-    paths.schemaPath = path.join(APP_ROOT, "work", "foundation", "db-schema.sql");
+    paths.schemaPath = path.join(APP_ROOT, "lib", "foundation", "db-schema.sql");
     paths.agentsDir = path.join(APP_ROOT, "agent");
-    paths.personasDir = path.join(APP_ROOT, "work", "foundation", "personas");
-    paths.ethicsPath = path.join(APP_ROOT, "work", "foundation", "ethics-rules.json");
+    paths.personasDir = path.join(APP_ROOT, "lib", "foundation", "personas");
+    paths.ethicsPath = path.join(APP_ROOT, "lib", "foundation", "ethics-rules.json");
     for (const p of [paths.schemaPath, paths.ethicsPath]) {
       if (!fs.existsSync(p)) throw new Error("missing file: " + p);
     }

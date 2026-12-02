@@ -2,9 +2,9 @@
 
 ## কী বানানো হয়েছে
 
-- `work/paths/paths.js` — দুই রুট এক রেজলভার + ডিরেক্টরি ট্রান্সফার (হেড/ম্যানিফেস্ট/যাচাই)। কোরে require নেই।
-- `work/paths/node-hash-seam.js` — প্রোডাকশন হ্যাশ সীম (node:crypto sha256, hex)।
-- `work/paths/test-paths.js` — ৯৭/৯৭ PASS।
+- `lib/paths/paths.js` — দুই রুট এক রেজলভার + ডিরেক্টরি ট্রান্সফার (হেড/ম্যানিফেস্ট/যাচাই)। কোরে require নেই।
+- `lib/paths/node-hash-seam.js` — প্রোডাকশন হ্যাশ সীম (node:crypto sha256, hex)।
+- `lib/paths/test-paths.js` — ৯৭/৯৭ PASS।
 
 ## PLAN-V2 §১১-র প্রশ্নের উত্তর
 

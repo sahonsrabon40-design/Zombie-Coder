@@ -6,9 +6,9 @@
 - যা অডিটে পাওয়া যায়নি: অ্যাপ নিজে কোনো হেডার সেট করে কিনা, তার প্রমাণ নেই — তাই এই ফেজের হেডার সেট আমাদের চুক্তি (contract), zombiebd-র বর্তমান আচরণের দাবি নয়।
 
 ## নতুন
-- `work/client-trust/client-trust.js` — কোর, require নেই, নিজে I/O করে না। `validateVersionInfo`, `buildTrustHeaders`, `checkHeaders`, `checkCertStatus`, `createTrustChecker` (+ `domainMatches`, `LIVE_GATE_ITEMS`, ধ্রুবক)।
-- `work/client-trust/node-tls-probe.js` — প্রোডাকশন probe সীম, একাই node:http/node:https ছোঁয়। http → `{tls:false, httpVersion, headers}`; https → সাথে `cert` + `verifiedBySystemCA` (দ্বিতীয় চেষ্টায় ডিফল্ট verification দিয়ে মাপা)।
-- `work/client-trust/test-client-trust.js` — ১৩৭/১৩৭ PASS।
+- `modules/client-trust/client-trust.js` — কোর, require নেই, নিজে I/O করে না। `validateVersionInfo`, `buildTrustHeaders`, `checkHeaders`, `checkCertStatus`, `createTrustChecker` (+ `domainMatches`, `LIVE_GATE_ITEMS`, ধ্রুবক)।
+- `modules/client-trust/node-tls-probe.js` — প্রোডাকশন probe সীম, একাই node:http/node:https ছোঁয়। http → `{tls:false, httpVersion, headers}`; https → সাথে `cert` + `verifiedBySystemCA` (দ্বিতীয় চেষ্টায় ডিফল্ট verification দিয়ে মাপা)।
+- `modules/client-trust/test-client-trust.js` — ১৩৭/১৩৭ PASS।
 
 ## চুক্তিটা (কী যাচাই হয়)
 - হেডার (৫টা, বাধ্যতামূলক): `content-type` (media type), `x-zombiecoder-version` (strict semver, PLAN-V2 §৬-এর নাম), `x-zombiecoder-server` (ঠিক `ZombieCoder` — `Server` হেডার প্রক্সির, Caddy-র), `x-content-type-options` (`nosniff`), `strict-transport-security` (`max-age=` ৩১৫৩৬০০০ বা বেশি — প্রক্সিকে কনফিগার করতে হবে)। সাথে leak চেক: হেডারে internal পাথ/বাইন্ড ঠিকানা/DB ফাইল থাকলে ফেল (PLAN-V2 §৬: ভেতরের ডিটেইল জানানো যাবে না)।

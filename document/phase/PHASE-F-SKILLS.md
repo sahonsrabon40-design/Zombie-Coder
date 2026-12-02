@@ -7,7 +7,7 @@
 - ফেজ E ধাপ ২-র ম্যানেজার: স্কিল ফাইল থাকে প্রজেক্টের working dir-এ (`skills/<name>.md`), সীমানা ম্যানেজারের — এই ধাপে পাথ-চেক নতুন করে লেখা হয়নি।
 - zombiebd-তে স্কিল কীভাবে থাকে, সেটা এই ধাপে আবার পড়া হয়নি — পরিকল্পনার দাবি (সিলেবাস = ডায়েরি, SSOT = খাতা) থেকেই কাজ হয়েছে; স্কিল ফাইলের আসল ফরম্যাট লাইভ যাচাই গেটের বিষয়।
 
-## নতুন: `work/skills/skills.js`
+## নতুন: `modules/skills/skills.js`
 
 - `parseFrontmatter(text)` — হাতে লেখা YAML-subset পার্সার, কোনো ডিপেন্ডেন্সি নেই। পারে: `key: scalar` (plain / single-quoted / double-quoted), `key: [a, b]` flow list, `key:` + `- item` block list (০ বা ২ স্পেস indent), full-line কমেন্ট, plain scalar-এ trailing ` #` কমেন্ট। পারে না (ইচ্ছে করে) — nested map, tab, anchor/alias, tag: সব hard error। ডুপ্লিকেট key, চাবি ছাড়া list item, scalar-ও-না list-ও-না এমন key — সব hard error। অচেনা key-ও error — `descripton` টাইপো চুপচাপ হারাবে না।
 - `parseSkillText(text, fileName)` — ফাইল `---` দিয়ে শুরু হতেই হবে, বন্ধ `---` থাকতেই হবে; frontmatter ছাড়া ফাইল স্কিল নয়, body-only পড়া হয় না। body-ই `instructions`। `tools` হলো `toolsAllowed`-এর alias; দুটো একসাথে দিলে error।

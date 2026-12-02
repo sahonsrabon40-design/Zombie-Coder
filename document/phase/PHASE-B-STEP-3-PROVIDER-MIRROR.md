@@ -18,13 +18,13 @@
 - `/llama/i` চেকটা নাম-ভিত্তিক অনুমান (হার্ডকোডের কাছাকাছি) — আচরণ একই রাখা হয়েছে, তবে পাজল নোটে রাখা হলো।
 
 ## ৩ — যা বানানো হলো
-- `work/models/provider-mirror.js` — চাবি ছোঁয় না (প্লেইনটেক্সট key প্যারামিটারই নেয় না):
+- `provider/models/provider-mirror.js` — চাবি ছোঁয় না (প্লেইনটেক্সট key প্যারামিটারই নেয় না):
   - `serializeModelList` — api.js-এর নিয়ম, একই।
   - `isLoopbackHost` / `isLoopbackUrl` — lib/net.js-এর নিয়ম, একই সেট। (দুই জায়গায় থাকার ঝুঁকি: lib/net.js বদলালে এটাও বদলাতে হবে — পাজল নোটে রাখা।)
   - `providerRequiresKey` — api.js-এর নিয়ম, একই।
   - `syncProviders({ db, providers })` — INSERT (api_key '') / env রো আপডেট / db রো-র শুধু models আপডেট / stale env রো মুছে ফেলা। ফেরত দেয় `{ ok, inserted, updatedEnv, updatedDb, staleDeleted }`। ব্যর্থ হলে throw করে — চুপচাপ WARN নয়, কলার সিদ্ধান্ত নেবে।
   - `loadDbProviders({ db })` — priority ক্রমে পড়ে, env রো বাদ দেয়, api_key ফেরত দেয় না (`hasKey` বুলিয়ান দেয়), models পার্স করে দেয়।
-- `work/models/test-provider-mirror.js` — সব PASS: সিরিয়ালাইজ রাউন্ড-ট্রিপ, loopback, requiresKey ৬ কেস, মিরর (নতুন INSERT, env আপডেট, db রো-র key/URL/নাম অক্ষত, stale env মুছে যাওয়া, stale db রো বেঁচে থাকা), পড়ায় শুধু db রো + hasKey।
+- `provider/models/test-provider-mirror.js` — সব PASS: সিরিয়ালাইজ রাউন্ড-ট্রিপ, loopback, requiresKey ৬ কেস, মিরর (নতুন INSERT, env আপডেট, db রো-র key/URL/নাম অক্ষত, stale env মুছে যাওয়া, stale db রো বেঁচে থাকা), পড়ায় শুধু db রো + hasKey।
 
 ## ৪ — বদলাতে হবে (প্রজেক্ট রিপোতে — ভাইয়ার অনুমোদন লাগবে)
 - `syncModelsToDb`-র providers ব্লক (১৪৯৩-১৫৬৩) → `syncProviders()` ডাক।

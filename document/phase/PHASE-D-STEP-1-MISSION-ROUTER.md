@@ -62,7 +62,7 @@
   ক্লায়েন্ট agent_id না দিলে ডিফল্ট এজেন্ট। পার্সোনার `triggers` (ফেজ A) দিয়ে
   রাউট করার কোনো কোড নেই — ডোমেইন মেটাডাটা থাকলেও রাউটার সেটা পড়ে না।
 
-## নতুন মডিউল (`work/mission/`)
+## নতুন মডিউল (`modules/mission/`)
 
 ### `mission-router.js`
 
@@ -89,12 +89,12 @@
 
 ### `test-mission-router.js`
 
-- পুল fixture: আসল ৯ পার্সোনা JSON (`work/foundation/personas/`) — সিনথেটিক পার্সোনা
+- পুল fixture: আসল ৯ পার্সোনা JSON (`lib/foundation/personas/`) — সিনথেটিক পার্সোনা
   নয়, রাউটিং আসল পুলেই প্রমাণিত।
 
 ## মাপা ফল (টেস্ট)
 
-`work/mission/test-mission-router.js` — **৪৯টা PASS, ০ fail**:
+`modules/mission/test-mission-router.js` — **৪৯টা PASS, ০ fail**:
 
 - রাউটিং: refactor+SOLID → code-guru, XSS+injection → security-hero,
   crash+stack trace → bug-hunter, tests+coverage → qa-tyrant,

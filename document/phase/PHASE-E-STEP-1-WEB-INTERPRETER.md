@@ -14,7 +14,7 @@
 
 ## নতুন (রেফারেন্স কোড, আমাদের রিপো)
 
-- `work/web/web-interpreter.js` — একটাই এন্ট্রি `interpret(spec)`:
+- `modules/web/web-interpreter.js` — একটাই এন্ট্রি `interpret(spec)`:
   - চ্যানেল `web-chat` ছাড়া অন্য কিছু → hard error `ZC_WEB_SURFACE` (chat-interpreter-এর ধাঁচে)।
   - `classifyWebInput` — deterministic, কিওয়ার্ড/রেজেক্স, মডেল কল নেই: `chat` / `web_search` / `stream_chat` / `project_create`। মিল না পেলে general-chat fallback, কারণসহ (ফেজ D-র রাউটারের মতো — চুপচাপ নয়)।
   - ফাইল-অনুরোধ (write_file নাম, "write/delete … file/folder", "save to/this") → hard error `ZC_WEB_SURFACE`, কোনো delegate-এই যায় না। "write code" চ্যাটই থাকে — লেখা হিসেবে কোড দেওয়া ঠিক, ডিস্কে লেখা নয়।
@@ -22,7 +22,7 @@
   - `stream_chat` (`spec.stream === true`) — injected `streamChat` async iterable ফেরত দিতেই হবে; ইন্টারপ্রেটার চাঙ্ক একটা একটা করে `{type:"chunk"}`-এ ফ্রেম করে, শেষে `{type:"done"}`; পুরো আউটপুট বাফার করে না (টেস্টে গেট দিয়ে প্রমাণ: প্রথম চাঙ্ক আসে delegate শেষ হওয়ার আগেই)।
   - ওয়েব সার্চ — injected `webSearch`, রেজাল্ট normalize (ক্যাপ ৫, title ২০০, url ৫০০, snippet ৫০০), context block-এ "untrusted data" লেবেল (chat-interpreter-এর বাউন্ডই নেওয়া হয়েছে)। সার্চ ফেল করলে error লেখা থাকে, চ্যাট তবু চলে।
   - কার্যকর allowlist শুধু `web_search` — surface-policy-তে `get_time`/`calculate` লেখা থাকলেও ফেজ C-তে প্রমাণিত ওরা ক্যাটালগে নেই (মরা নাম), তাই অফার করা হয় না। `DOCUMENTED_WEB_CHAT_TOOLS`-এ লেখা আছে, পার্থক্যটা টেস্টে ধরা আছে।
-- `work/web/test-web-interpreter.js` — **৭৩/৭৩ PASS**: static সীমানা প্রমাণ (ফাইলে `require(` নেই, `fs.` নেই, `fetch(` নেই, `child_process` নেই, `process.env` নেই, URL নেই) + ফাংশন টেস্ট + UX টেস্ট (সিমুলেটেড ওয়েব সেশন: সার্চ, প্রজেক্ট তৈরি, ফাইল-অনুরোধে hard error)।
+- `modules/web/test-web-interpreter.js` — **৭৩/৭৩ PASS**: static সীমানা প্রমাণ (ফাইলে `require(` নেই, `fs.` নেই, `fetch(` নেই, `child_process` নেই, `process.env` নেই, URL নেই) + ফাংশন টেস্ট + UX টেস্ট (সিমুলেটেড ওয়েব সেশন: সার্চ, প্রজেক্ট তৈরি, ফাইল-অনুরোধে hard error)।
 
 ## ভুল ধরা (এই ধাপে)
 

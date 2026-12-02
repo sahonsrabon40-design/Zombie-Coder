@@ -44,7 +44,7 @@
 ## নতুন পাতলা api.js (ভাইয়ার কথা অনুযায়ী)
 
 - ১,০০০–১০,০০০ লাইন বা তারও কম — কারণ মডিউলগুলো আলাদা import হবে, api.js-এ রাখার দরকার নেই।
-- গঠন: import (phase-a…k মডিউল) → boot (ENV → DB seed) → route (interpreter → router → executor) → serve (PORT env থেকে)।
+- গঠন: import (work/foundation…k মডিউল) → boot (ENV → DB seed) → route (interpreter → router → executor) → serve (PORT env থেকে)।
 - **Boot log function (ভাইয়ার দাবি):** প্রতিটা boot ধাপে এক লাইন লগ — ধাপের নাম + ok/fail + সময়। কোথায় আটকায়, ডিবাগিং আকারে স্পষ্ট দেখাবে। আটকালে fail-fast, ধাপের নামসহ থামবে — অনুমান করে এগোবে না।
 - start.js-এর dist build ধাপ থাকবে (Phase K build মডিউল দিয়ে ওয়্যারিং)।
 

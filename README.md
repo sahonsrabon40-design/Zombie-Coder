@@ -51,25 +51,25 @@ PORT=5050 CUSTOM_PROVIDER_1_URL=https://gpu.zombiecoder.my.id/v1 \
 ## টেস্ট চালানো
 
 ```sh
-node work/phase-b/test-boot-wiring.js
-node work/phase-b/test-models-seed.js
-node work/phase-b/test-provider-mirror.js
-node work/phase-b/test-model-registry.js
-node work/phase-c/test-tool-dispatcher.js
-node work/phase-d/test-mission-router.js
-node work/phase-d/test-mission-executor.js
-node work/phase-e/test-web-interpreter.js
-node work/phase-e/test-working-dir.js
-node work/phase-f/test-skills.js
-node work/phase-g/test-compiler.js
-node work/phase-h/test-client-trust.js
-node work/phase-i/test-paths.js
-node work/phase-j/test-planning.js
-node work/phase-k/test-build.js
-node work/phase-l/test-tool-loop.js
-node work/phase-m/test-auth.js
-node work/phase-n/test-provider-health.js
-node work/phase-o/test-api-integration.js
+node work/models/test-boot-wiring.js
+node work/models/test-models-seed.js
+node work/models/test-provider-mirror.js
+node work/models/test-model-registry.js
+node work/tool-dispatcher/test-tool-dispatcher.js
+node work/mission/test-mission-router.js
+node work/mission/test-mission-executor.js
+node work/web/test-web-interpreter.js
+node work/web/test-working-dir.js
+node work/skills/test-skills.js
+node work/compiler/test-compiler.js
+node work/client-trust/test-client-trust.js
+node work/paths/test-paths.js
+node work/planning/test-planning.js
+node work/build/test-build.js
+node work/tool-loop/test-tool-loop.js
+node work/auth/test-auth.js
+node work/provider-health/test-provider-health.js
+node work/api-integration/test-api-integration.js
 ```
 
 সবগুলো Node built-ins দিয়ে চলে (Node 24)। কোনো ডেমো কোড নেই, কোডে বাংলা নেই, হিডেন চর ০টা (`tools/check-hidden-chars.py`)।
@@ -82,25 +82,25 @@ node work/phase-o/test-api-integration.js
 - `document/checklists/CHECKLIST-IMPLEMENTATION-RUN.md` — বাস্তবায়ন রানের চেকলিস্ট আর নিয়ম
 - `document/PLAN-V2-ARCHITECTURE.md` — পরিকল্পনা v2/v2.1, ফেজ A–K, নীতি §১০
 - `document/PUZZLE-NOTES.md` — এক ফাংশন, সব জায়গায় (৬০ টুকরো)
-- `document/phase-a/` … `document/phase-o/` — প্রতি ফেজের ডকুমেন্ট (PHASE-X-*.md)
+- `document/foundation/` … `document/api-integration/` — প্রতি মডিউলের ডকুমেন্ট (PHASE-X-*.md — ফাইলের নাম ঐতিহাসিক, ফোল্ডার মডিউলের নামে)
 - `document/FEATURE-GAP-CHECK.md` — পুরনো api.js-এর ১৩২ ফিচার/রুট লাইন বাই লাইন চেক (covered / present-not-wired / gap ৪৪)
 - `document/audit/` — ধাপ ১–১৫ (top-to-bottom অডিট) + অডিট চেকলিস্ট
 - `document/checklists/` — সব চেকলিস্ট (বাস্তবায়ন রান, অ্যাডাপ্টার, মূল চেকলিস্ট)
-- `work/phase-a/` — এথিক্স মডিউল, পার্সোনা JSON, বুটস্ট্র্যাপ সিড, DB স্কিমা, কনটেক্সট বাজেট
-- `work/phase-b/` — মডেল রেজিস্ট্রি, মডেল সিড, প্রোভাইডার মিরর, বুট ওয়্যারিং + টেস্ট
-- `work/phase-c/` — টুল ডিসপ্যাচার, স্যানিটাইজার, কিওয়ার্ড টেবিল + টেস্ট
-- `work/phase-d/` — মিশন রাউটার, ডিবেট বাজেট, সিঙ্গেল ভেরিফিকেশন + টেস্ট
-- `work/phase-e/` — ওয়েব ইন্টারপ্রেটার সীমানা (classify → route → delegate) + working-dir ম্যানেজার (প্রতি প্রজেক্ট এক ডিরেক্টরি, symlink-escape গেট) + টেস্ট
-- `work/phase-f/` — স্কিলস: canonical JSON + YAML-frontmatter Markdown পার্সার + on-demand লোড (working-dir ম্যানেজারের সীমানা দিয়ে) + টেস্ট
-- `work/phase-g/` — কম্পাইলার: write → compile → report (`.js` = node:vm সিনট্যাক্স, `skills/*.md` = ফেজ F validator, বাকি "unsupported" ফেল) + টেস্ট
-- `work/phase-h/` — ক্লায়েন্ট ট্রাস্ট: ৫ বাধ্যতামূলক হেডার + leak চেক, ভার্সন চুক্তি, ACME সার্ট-স্ট্যাটাস চেক, হ্যান্ডশেক চেকলিস্ট (injected probe) + node:https probe সীম + টেস্ট
-- `work/phase-i/` — পাথ: দুই রুট এক রেজলভার (গ্লোবাল read-only + working dir) + UDS ডিরেক্টরি ট্রান্সফার head/manifest (local-এ কনটেন্ট ০ বাইট) + টেস্ট
-- `work/phase-j/` — প্ল্যানিং: ভাগ ছাড়া কাজ শুরু নয় — derive/explicit প্ল্যান, fail-closed validation, topo ক্রম, planGate/assertPlanned/guardedExecute (গেট ছাড়া ০ এজেন্ট কল) + টেস্ট
-- `work/phase-k/` — বিল্ড: একটা সাবটাস্ক একবারে (লেখো → টেস্ট → যাচাই → পরেরটা), প্রথম ব্যর্থতাতেই থামে; ESM সিনট্যাক্স সীম (`node --check`, temp .mjs/.js) + টেস্ট
-- `work/phase-l/` — টুল এক্সিকিউশন লুপ: chat → tool_calls → parse → dispatch (যাচাই) → execute → ফেরত (সর্বোচ্চ ৫ রাউন্ড); নিরাপদ গাণিতিক evaluator + get_time/calculate builtin এক্সিকিউটর + টেস্ট (২৯/২৯)
-- `work/phase-m/` — auth: users + api key (SHA-256 hash) + সেশন (expiry/revoke) + users CRUD + Bearer/x-api-key গার্ড + টেস্ট (৩৮/৩৮)
-- `work/phase-n/` — প্রোভাইডার ফলব্যাক + health ledger (up/down/cooldown) + rate-limit স্টেট (৪২৯) + টেস্ট (২৬/২৬)
-- `work/phase-o/` — API ইন্টিগ্রেশন: ২০টা GET রুট + `POST /api/normalize` (system/identity/domain/agents/tools-manifest/sessions/syllabus/ssot/memory/mcp-clients/clients/normalize-list/mcp-remote/mcp-external/admin-mcp-connections/status/config/verify-session) — সব Phase M auth-এর পেছনে; বুট ধাপ `integrate` + `mcp`; `identity.json` নতুন; rename-পরবর্তী ভাঙা পাথ ৩টা ঠিক + টেস্ট (৪৬/৪৬)
+- `work/foundation/` — এথিক্স মডিউল, পার্সোনা JSON, বুটস্ট্র্যাপ সিড, DB স্কিমা, কনটেক্সট বাজেট
+- `work/models/` — মডেল রেজিস্ট্রি, মডেল সিড, প্রোভাইডার মিরর, বুট ওয়্যারিং + টেস্ট
+- `work/tool-dispatcher/` — টুল ডিসপ্যাচার, স্যানিটাইজার, কিওয়ার্ড টেবিল + টেস্ট
+- `work/mission/` — মিশন রাউটার, ডিবেট বাজেট, সিঙ্গেল ভেরিফিকেশন + টেস্ট
+- `work/web/` — ওয়েব ইন্টারপ্রেটার সীমানা (classify → route → delegate) + working-dir ম্যানেজার (প্রতি প্রজেক্ট এক ডিরেক্টরি, symlink-escape গেট) + টেস্ট
+- `work/skills/` — স্কিলস: canonical JSON + YAML-frontmatter Markdown পার্সার + on-demand লোড (working-dir ম্যানেজারের সীমানা দিয়ে) + টেস্ট
+- `work/compiler/` — কম্পাইলার: write → compile → report (`.js` = node:vm সিনট্যাক্স, `skills/*.md` = ফেজ F validator, বাকি "unsupported" ফেল) + টেস্ট
+- `work/client-trust/` — ক্লায়েন্ট ট্রাস্ট: ৫ বাধ্যতামূলক হেডার + leak চেক, ভার্সন চুক্তি, ACME সার্ট-স্ট্যাটাস চেক, হ্যান্ডশেক চেকলিস্ট (injected probe) + node:https probe সীম + টেস্ট
+- `work/paths/` — পাথ: দুই রুট এক রেজলভার (গ্লোবাল read-only + working dir) + UDS ডিরেক্টরি ট্রান্সফার head/manifest (local-এ কনটেন্ট ০ বাইট) + টেস্ট
+- `work/planning/` — প্ল্যানিং: ভাগ ছাড়া কাজ শুরু নয় — derive/explicit প্ল্যান, fail-closed validation, topo ক্রম, planGate/assertPlanned/guardedExecute (গেট ছাড়া ০ এজেন্ট কল) + টেস্ট
+- `work/build/` — বিল্ড: একটা সাবটাস্ক একবারে (লেখো → টেস্ট → যাচাই → পরেরটা), প্রথম ব্যর্থতাতেই থামে; ESM সিনট্যাক্স সীম (`node --check`, temp .mjs/.js) + টেস্ট
+- `work/tool-loop/` — টুল এক্সিকিউশন লুপ: chat → tool_calls → parse → dispatch (যাচাই) → execute → ফেরত (সর্বোচ্চ ৫ রাউন্ড); নিরাপদ গাণিতিক evaluator + get_time/calculate builtin এক্সিকিউটর + টেস্ট (২৯/২৯)
+- `work/auth/` — auth: users + api key (SHA-256 hash) + সেশন (expiry/revoke) + users CRUD + Bearer/x-api-key গার্ড + টেস্ট (৩৮/৩৮)
+- `work/provider-health/` — প্রোভাইডার ফলব্যাক + health ledger (up/down/cooldown) + rate-limit স্টেট (৪২৯) + টেস্ট (২৬/২৬)
+- `work/api-integration/` — API ইন্টিগ্রেশন: ২০টা GET রুট + `POST /api/normalize` (system/identity/domain/agents/tools-manifest/sessions/syllabus/ssot/memory/mcp-clients/clients/normalize-list/mcp-remote/mcp-external/admin-mcp-connections/status/config/verify-session) — সব Phase M auth-এর পেছনে; বুট ধাপ `integrate` + `mcp`; `identity.json` নতুন; rename-পরবর্তী ভাঙা পাথ ৩টা ঠিক + টেস্ট (৪৬/৪৬)
 - `api.js` — নতুন পাতলা এন্ট্রি (১,১৩৬ লাইন): বুট লগ + `/health` + `/v1/chat/completions` (টুল লুপসহ) + `/v1/mission` + `/api/mission` (alias) + `/v1/models` + `/api/version` + `/api/rate-limit` + auth রুট + admin users + ফেজ O-র ২১টা রুট (ফেজ D-র রাউটার/ভেরিফায়ার async-এ চালায় — এক্সিকিউটর নিজে sync, লাইভ সার্ভারে async ড্রাইভার লাগে)
 - `provider/` — প্রোভাইডার অ্যাডাপ্টার (openai/groq/gemini/ollama/opencode/llamacpp/custom) + নরমালাইজার + স্কিমা
 - `lib/` — env (SSOT), db-guard, fs-scope, model-choice, session, zc-log

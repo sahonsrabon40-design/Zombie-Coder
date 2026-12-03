@@ -136,6 +136,130 @@ function resolveJson(key, opts) {
   }
 }
 
+// ─── Phase T: runtime config (gap #8) ──────────────────────────────
+// Admin-mutable behavior knobs, stored as ONE JSON object under the
+// settings key "runtime_config". Only the keys in MUTABLE_RUNTIME_KEYS
+// can change through the API — never secrets, API keys, ports, bind
+// host, or provider credentials (those stay ENV-only). Every key below
+// has a real consumer in api.js; a key with no consumer must not be
+// added here.
+//   context_budget_*  -> buildSystemPrompt -> injectContext (Phase R)
+//   agent_memory_max_entries -> saveAgentTurn -> saveAgentMemory (Phase R)
+//   web_search_max_results   -> /api/input webSearch delegate (Phase S)
+const RUNTIME_CONFIG_KEY = "runtime_config";
+
+const MUTABLE_RUNTIME_KEYS = {
+  context_budget_total: { type: "int", min: 1000, max: 20000, default: 6000 },
+  context_budget_ssot: { type: "int", min: 0, max: 10000, default: 2500 },
+  context_budget_syllabus: { type: "int", min: 0, max: 10000, default: 2500 },
+  context_budget_memory: { type: "int", min: 0, max: 5000, default: 1000 },
+  agent_memory_max_entries: { type: "int", min: 1, max: 50, default: 10 },
+  web_search_max_results: { type: "int", min: 1, max: 10, default: 5 },
+};
+
+function runtimeDefaults() {
+  const out = {};
+  for (const [key, spec] of Object.entries(MUTABLE_RUNTIME_KEYS)) out[key] = spec.default;
+  return out;
+}
+
+// Read the stored runtime_config blob. Missing table, missing row, or
+// invalid JSON all mean "no overrides" — never a crash.
+function readRuntimeConfig(db) {
+  if (!db || typeof db.prepare !== "function") return {};
+  try {
+    const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(RUNTIME_CONFIG_KEY);
+    if (!row) return {};
+    const parsed = JSON.parse(row.value);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return parsed;
+  } catch (e) {
+    console.warn("[CONFIG] runtime_config unreadable, using defaults: " + (e && e.message ? e.message : String(e)));
+    return {};
+  }
+}
+
+// The merged runtime config: defaults, with each stored value applied
+// only when it is the right type and in range (a bad stored value falls
+// back to its default with a warning, never into a live call).
+function getRuntimeConfig(db) {
+  const merged = runtimeDefaults();
+  const stored = readRuntimeConfig(db);
+  for (const [key, spec] of Object.entries(MUTABLE_RUNTIME_KEYS)) {
+    if (stored[key] === undefined) continue;
+    const problem = validateRuntimeValue(spec, stored[key]);
+    if (problem) {
+      console.warn("[CONFIG] stored runtime value for \"" + key + "\" ignored (" + problem + ")");
+      continue;
+    }
+    merged[key] = stored[key];
+  }
+  return merged;
+}
+
+// One merged value. Throws ConfigError (ZC_CONFIG_INVALID) for a key
+// that is not mutable through the API.
+function getRuntimeValue(db, key) {
+  const name = typeof key === "string" ? key.trim() : "";
+  if (!MUTABLE_RUNTIME_KEYS[name]) {
+    const err = new ConfigError(name || "<empty>", "is not a mutable runtime config key.");
+    err.code = "ZC_CONFIG_INVALID";
+    throw err;
+  }
+  return getRuntimeConfig(db)[name];
+}
+
+function validateRuntimeValue(spec, value) {
+  if (spec.type === "int") {
+    if (typeof value !== "number" || !Number.isInteger(value)) return "value must be an integer";
+    if (value < spec.min || value > spec.max) {
+      return "value must be between " + spec.min + " and " + spec.max;
+    }
+    return null;
+  }
+  return "unsupported value type";
+}
+
+// Validate and persist one runtime key. The settings table is created
+// here if a bare database has none yet (same DDL as db-schema.sql).
+// Returns { key, value, config } — the merged config after the write.
+function setRuntimeConfigValue(db, key, value) {
+  const name = typeof key === "string" ? key.trim() : "";
+  const spec = MUTABLE_RUNTIME_KEYS[name];
+  if (!spec) {
+    const err = new ConfigError(name || "<empty>", "is not a mutable runtime config key.");
+    err.code = "ZC_CONFIG_INVALID";
+    throw err;
+  }
+  if (/KEY|TOKEN|SECRET|PASSWORD/i.test(name)) {
+    const err = new ConfigError(name, "is a secret-like key and can never change through the API.");
+    err.code = "ZC_CONFIG_INVALID";
+    throw err;
+  }
+  const problem = validateRuntimeValue(spec, value);
+  if (problem) {
+    const err = new ConfigError(name, problem + ".");
+    err.code = "ZC_CONFIG_INVALID";
+    throw err;
+  }
+  if (!db || typeof db.prepare !== "function") {
+    const err = new ConfigError(name, "no database handle.");
+    err.code = "ZC_CONFIG_INVALID";
+    throw err;
+  }
+  const merged = getRuntimeConfig(db);
+  merged[name] = value;
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS settings (" +
+      "key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER DEFAULT 0)",
+  );
+  db.prepare(
+    "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) " +
+      "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+  ).run(RUNTIME_CONFIG_KEY, JSON.stringify(merged), Date.now());
+  return { key: name, value, config: merged };
+}
+
 module.exports = {
   ConfigError,
   resolveSetting,
@@ -144,4 +268,10 @@ module.exports = {
   resolvePort,
   resolveBool,
   resolveJson,
+  RUNTIME_CONFIG_KEY,
+  MUTABLE_RUNTIME_KEYS,
+  readRuntimeConfig,
+  getRuntimeConfig,
+  getRuntimeValue,
+  setRuntimeConfigValue,
 };

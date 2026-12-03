@@ -127,7 +127,7 @@ const { workspaceFingerprint, readTextCached, ensureWorkspacePaths } = require("
 const { MCPClientManager } = require("./external-mcp/mcp-client");
 const externalMcp = require("./external-mcp/external-mcp");
 const { normalize, DIALECTS } = require("./normalizer/index");
-const { resolveSetting, ConfigError } = require("./modules/config");
+const { resolveSetting, ConfigError, getRuntimeConfig, getRuntimeValue, setRuntimeConfigValue, MUTABLE_RUNTIME_KEYS } = require("./modules/config");
 
 const VERSION = require("./package.json").version;
 const APP_ROOT = __dirname;
@@ -417,10 +417,18 @@ function buildSystemPrompt(agentId, opts) {
   if (opts && opts.systemPrompt !== undefined) return opts.systemPrompt;
   const persona = loadAgentPrompt(agentId);
   if (!opts || !opts.context || !opts.context.projectDir || !state.contextPack) return persona;
+  // Phase T: the context budgets are runtime knobs (context_budget_*).
+  // A config read failure never breaks the call — defaults stand.
+  let runtime = null;
+  try { runtime = getRuntimeConfig(state.db); } catch (_) { runtime = null; }
   const pack = state.contextPack.injectContext({
     agentId,
     projectDir: opts.context.projectDir,
     sessionId: opts.context.sessionId || "",
+    budget: runtime ? runtime.context_budget_total : undefined,
+    ssotBudget: runtime ? runtime.context_budget_ssot : undefined,
+    syllabusBudget: runtime ? runtime.context_budget_syllabus : undefined,
+    memoryBudget: runtime ? runtime.context_budget_memory : undefined,
   });
   if (!pack.text) return persona;
   return persona + "\n\n" + pack.text;
@@ -433,11 +441,14 @@ function saveAgentTurn(agentId, contextCtx, input, answer) {
   if (!state.contextPack || !contextCtx || !contextCtx.projectDir || !contextCtx.sessionId) return;
   if (typeof agentId !== "string" || !agentId) return;
   try {
+    // Phase T: the memory cap is a runtime knob (agent_memory_max_entries).
+    let maxEntries;
+    try { maxEntries = getRuntimeValue(state.db, "agent_memory_max_entries"); } catch (_) { maxEntries = undefined; }
     state.contextPack.saveAgentMemory(agentId, contextCtx.sessionId, {
       input,
       answer,
       projectDir: contextCtx.projectDir,
-    });
+    }, maxEntries === undefined ? undefined : { maxEntries });
   } catch (e) {
     console.warn("[CONTEXT] save agent memory failed: " + (e && e.message ? e.message : String(e)));
   }
@@ -1151,7 +1162,8 @@ function createServer() {
             "GET /api/sessions", "GET /api/sessions/{id}", "GET /api/clients",
             "GET /api/syllabus?project=<slug>", "GET /api/ssot?project=<slug>", "GET /api/memory?project=<slug>",
             "GET /api/mcp-clients", "GET /api/mcp-remote", "GET /api/mcp-external",
-            "GET /api/admin/mcp-connections", "GET /api/config", "GET /api/verify-session",
+            "GET /api/admin/mcp-connections", "GET /api/config", "POST /api/config", "GET /api/verify-session",
+            "POST /api/mcp-remote/add", "POST /api/mcp-remote/remove",
           ],
         });
         return;
@@ -1580,6 +1592,14 @@ function createServer() {
         if (!requireAdmin()) return;
         const key = url.searchParams.get("key");
         if (key) {
+          // Phase T: a runtime key is read from the merged runtime
+          // config (stored under settings.runtime_config), not from a
+          // top-level settings row.
+          if (MUTABLE_RUNTIME_KEYS[key]) {
+            const runtime = getRuntimeConfig(state.db);
+            sendJson(res, 200, { ok: true, key, value: redactSecret(key, runtime[key]), source: "runtime" });
+            return;
+          }
           try {
             const resolved = resolveSetting(key, { db: state.db });
             sendJson(res, 200, { ok: true, key: resolved.key, value: redactSecret(resolved.key, resolved.value), source: resolved.source });
@@ -1593,7 +1613,36 @@ function createServer() {
           return;
         }
         const rows = state.db.prepare("SELECT key FROM settings ORDER BY key ASC").all();
-        sendJson(res, 200, { ok: true, keys: rows.map((r) => r.key), note: "values: GET /api/config?key=<key> (secrets are redacted)" });
+        // Phase T: the merged runtime config rides along (redacted).
+        const runtime = getRuntimeConfig(state.db);
+        const redactedRuntime = {};
+        for (const [k, v] of Object.entries(runtime)) redactedRuntime[k] = redactSecret(k, v);
+        sendJson(res, 200, { ok: true, keys: rows.map((r) => r.key), runtime: redactedRuntime, note: "values: GET /api/config?key=<key> (secrets are redacted)" });
+        return;
+      }
+      // Phase T: POST /api/config (admin-only, gap #8) — mutate one
+      // runtime config key. Only the allowlist in modules/config.js can
+      // change; secrets, keys, ports and provider credentials are
+      // rejected with a fixed code, never stored.
+      if (req.method === "POST" && url.pathname === "/api/config") {
+        if (!requireAdmin()) return;
+        const body = await bodyOr400();
+        if (body === null) return;
+        const key = typeof body.key === "string" ? body.key.trim() : "";
+        if (!key || body.value === undefined) {
+          sendJson(res, 400, { error: "key and value are required" });
+          return;
+        }
+        try {
+          const out = setRuntimeConfigValue(state.db, key, body.value);
+          sendJson(res, 200, { ok: true, key: out.key, value: redactSecret(out.key, out.value), source: "db" });
+        } catch (e) {
+          if (e instanceof ConfigError) {
+            sendJson(res, 400, { error: e.message, code: e.code });
+          } else {
+            throw e;
+          }
+        }
         return;
       }
       if (req.method === "GET" && url.pathname === "/api/verify-session") {
@@ -1618,6 +1667,38 @@ function createServer() {
         // reconnect. The same loadAll() boot calls when configured.
         const loaded = await externalMcp.loadAll();
         sendJson(res, 200, { ok: true, servers: Array.isArray(loaded) ? loaded : [] });
+        return;
+      }
+      // ── Phase T: remote MCP mutations (gaps #116/#117, admin-only).
+      // MCP_ALLOW_PRIVATE_URLS=1 exists for tests and local development
+      // only: it lets an add point at a loopback address. It never
+      // relaxes the scheme check, and it must never be set on an
+      // internet-facing server.
+      if (req.method === "POST" && url.pathname === "/api/mcp-remote/add") {
+        if (!requireAdmin()) return;
+        const body = await bodyOr400();
+        if (body === null) return;
+        const out = await externalMcp.addRemoteServer(
+          { name: body.name, url: body.url },
+          { allowPrivate: process.env.MCP_ALLOW_PRIVATE_URLS === "1" },
+        );
+        if (!out.ok) {
+          sendJson(res, 400, { error: out.error });
+          return;
+        }
+        sendJson(res, 200, { ok: true, servers: out.servers });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/mcp-remote/remove") {
+        if (!requireAdmin()) return;
+        const body = await bodyOr400();
+        if (body === null) return;
+        const out = await externalMcp.removeRemoteServer(body.name);
+        if (!out.ok) {
+          sendJson(res, out.error === "remote-not-found" ? 404 : 400, { error: out.error });
+          return;
+        }
+        sendJson(res, 200, { ok: true, servers: out.servers });
         return;
       }
       if (req.method === "POST" && url.pathname === "/api/set-working-dir") {
@@ -1742,7 +1823,10 @@ function createServer() {
               createProject: (spec) => state.workingDir.createProject(spec),
               webSearch: async (query) => {
                 if (!state.webSearch) throw new Error("no web search adapter");
-                const searched = await state.webSearch.search(query);
+                // Phase T: the result cap is a runtime knob (web_search_max_results).
+                let maxResults;
+                try { maxResults = getRuntimeValue(state.db, "web_search_max_results"); } catch (_) { maxResults = undefined; }
+                const searched = await state.webSearch.search(query, maxResults === undefined ? undefined : { maxResults });
                 if (searched.searchError) throw new Error(searched.searchError);
                 return searched.results;
               },

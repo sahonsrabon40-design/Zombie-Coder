@@ -9,6 +9,7 @@
 
 const path = require("path");
 const fs = require("fs");
+const dns = require("dns");
 const { MCPClientManager } = require("./mcp-client.js");
 const { createStdioClient } = require("./mcp-stdio-client.js");
 const { expandEnv } = require("../lib/expand-env.js");
@@ -273,7 +274,8 @@ function getStatus() {
           url: s.url,
           transport: s.transport || "http",
           status: s.status,
-          tools: (s.tools || []).length,
+          // listServers() already returns tools as a COUNT, not an array.
+          tools: typeof s.tools === "number" ? s.tools : (s.tools || []).length,
           lastSeen: s.lastSeen,
           error: s.error || null,
         }))
@@ -296,6 +298,181 @@ function getManager() {
   return manager;
 }
 
+// ─── Phase T: remote MCP mutations (gaps #116/#117) ────────────────
+// A remote entry is persisted in the folder servers.json (CONFIG_FILE) —
+// the same file loadFromFolder() reads on every loadAll(), so an entry
+// added here survives a restart and reconnects. ENV sources
+// (EXTERNAL_MCP_URLS, MCP_ADD_N) are read-only seeds and can never be
+// removed through the API; the manager's own mirror file
+// (external-mcp/data/mcp-clients.json) is written by connectServer /
+// removeServer, never directly by this module.
+
+const REMOTE_NAME_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const DNS_LOOKUP_TIMEOUT_MS = 3000;
+
+// Literal private / loopback / link-local addresses, v4 and v6.
+// Hostnames are checked by DNS lookup instead (validateRemoteUrl).
+// URL.hostname keeps IPv6 in brackets ("[::1]") — strip them first.
+function isPrivateIp(host) {
+  const raw = String(host || "").trim();
+  const bare = raw.startsWith("[") && raw.endsWith("]") ? raw.slice(1, -1) : raw;
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(bare);
+  if (v4) {
+    const o = v4.slice(1).map(Number);
+    if (o.some((n) => n > 255)) return false;
+    if (o[0] === 10) return true;
+    if (o[0] === 172 && o[1] >= 16 && o[1] <= 31) return true;
+    if (o[0] === 192 && o[1] === 168) return true;
+    if (o[0] === 127 || o[0] === 0) return true;
+    if (o[0] === 169 && o[1] === 254) return true;
+    return false;
+  }
+  const h = bare.split("%")[0].toLowerCase();
+  if (h === "::1" || h === "::") return true;
+  if (h.startsWith("fe8") || h.startsWith("fe9") || h.startsWith("fea") || h.startsWith("feb")) return true;
+  if (h.startsWith("fc") || h.startsWith("fd")) return true;
+  const mapped = /^::ffff:(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (mapped) return isPrivateIp(mapped.slice(1).join("."));
+  return false;
+}
+
+// True when the host is a literal IP address (v4 or v6). A literal
+// public IP needs no DNS lookup; anything else is a hostname.
+function isLiteralIp(host) {
+  const raw = String(host || "").trim();
+  const bare = raw.startsWith("[") && raw.endsWith("]") ? raw.slice(1, -1) : raw;
+  if (/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.test(bare)) {
+    return bare.split(".").every((n) => Number(n) <= 255);
+  }
+  return bare.includes(":");
+}
+
+// SSRF guard for a remote MCP URL. Fail-closed: a scheme other than
+// http(s), a missing host, embedded credentials, a private/loopback
+// literal address, an unresolvable hostname, or a hostname that resolves
+// only to private addresses is refused. opts.allowPrivate (default
+// false) exists for tests and local development only — it skips the
+// private checks, never the scheme check. opts.dnsLookup is injectable
+// for tests; the default is the real resolver.
+async function validateRemoteUrl(rawUrl, opts) {
+  const o = opts || {};
+  const allowPrivate = o.allowPrivate === true;
+  const lookup = typeof o.dnsLookup === "function" ? o.dnsLookup : dns.promises.lookup;
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl || "").trim());
+  } catch (_) {
+    return { ok: false, error: "invalid-url" };
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return { ok: false, error: "invalid-url-scheme" };
+  }
+  if (!parsed.hostname) return { ok: false, error: "invalid-url" };
+  if (parsed.username || parsed.password) return { ok: false, error: "invalid-url" };
+  const host = parsed.hostname.toLowerCase();
+  if (!allowPrivate && host === "localhost") return { ok: false, error: "private-url-rejected" };
+  if (!allowPrivate && isPrivateIp(host)) return { ok: false, error: "private-url-rejected" };
+  if (!allowPrivate && !isLiteralIp(host)) {
+    // A hostname can hide a private address (DNS rebinding), so resolve
+    // it: at least one public address must answer. Unresolvable means
+    // refused — the gateway never connects to a host it cannot verify.
+    let addresses;
+    try {
+      addresses = await Promise.race([
+        lookup(host, { all: true }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("dns timeout")), DNS_LOOKUP_TIMEOUT_MS)),
+      ]);
+    } catch (_) {
+      return { ok: false, error: "unresolvable-host" };
+    }
+    if (!Array.isArray(addresses) || addresses.length === 0) {
+      return { ok: false, error: "unresolvable-host" };
+    }
+    const anyPublic = addresses.some((a) => a && a.address && !isPrivateIp(String(a.address)));
+    if (!anyPublic) return { ok: false, error: "private-url-rejected" };
+  }
+  return { ok: true, url: parsed.href };
+}
+
+// Read the folder servers.json. Returns { ok, data, servers } — data is
+// the whole parsed file (kept so a write preserves its other keys).
+function readFolderServers() {
+  try {
+    if (!fs.existsSync(CONFIG_FILE)) return { ok: true, data: { servers: [] }, servers: [] };
+    const data = JSON.parse(fs.readFileSync(CONFIG_FILE, "utf8"));
+    const servers = Array.isArray(data.servers) ? data.servers : [];
+    return { ok: true, data, servers };
+  } catch (e) {
+    return { ok: false, error: "config-unreadable" };
+  }
+}
+
+// Atomic write of the folder servers.json (temp file + rename, same dir).
+function writeFolderServers(data) {
+  const tmp = CONFIG_FILE + ".tmp-" + process.pid;
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n", "utf8");
+  fs.renameSync(tmp, CONFIG_FILE);
+  return { ok: true };
+}
+
+// A folder entry is a remote when it has a URL and is not a stdio entry.
+function isRemoteEntry(entry) {
+  if (!entry || typeof entry !== "object" || !entry.url) return false;
+  return String(entry.transport || "http").toLowerCase() !== "stdio";
+}
+
+// Add a remote MCP server (#116): validate, persist to servers.json,
+// reload. The returned servers list is getStatus(), the same shape as
+// GET /api/mcp-remote. opts.reload === false skips the reload (tests).
+async function addRemoteServer(entry, opts) {
+  const o = opts || {};
+  const name = typeof entry.name === "string" ? entry.name.trim() : "";
+  const url = typeof entry.url === "string" ? entry.url.trim() : "";
+  if (!REMOTE_NAME_RE.test(name)) return { ok: false, error: "invalid-name" };
+  const checked = await validateRemoteUrl(url, {
+    allowPrivate: o.allowPrivate === true,
+    dnsLookup: o.dnsLookup,
+  });
+  if (!checked.ok) return checked;
+  const read = readFolderServers();
+  if (!read.ok) return read;
+  if (read.servers.some((s) => s && s.name === name)) {
+    return { ok: false, error: "remote-already-exists" };
+  }
+  const data = read.data;
+  data.servers = [...read.servers, { name, url: checked.url, transport: "http", autoConnect: true, source: "api" }];
+  try {
+    writeFolderServers(data);
+  } catch (e) {
+    return { ok: false, error: "config-unwritable" };
+  }
+  if (o.reload !== false) await loadAll();
+  return { ok: true, servers: getStatus() };
+}
+
+// Remove a remote MCP server (#117): only a folder-managed remote can
+// be removed. Stdio entries and ENV-seeded remotes are not remotes of
+// this route — a name that is not a folder remote is 404.
+async function removeRemoteServer(name, opts) {
+  const o = opts || {};
+  const clean = typeof name === "string" ? name.trim() : "";
+  if (!REMOTE_NAME_RE.test(clean)) return { ok: false, error: "invalid-name" };
+  const read = readFolderServers();
+  if (!read.ok) return read;
+  const idx = read.servers.findIndex((s) => s && s.name === clean && isRemoteEntry(s));
+  if (idx === -1) return { ok: false, error: "remote-not-found" };
+  const data = read.data;
+  data.servers = read.servers.filter((_, i) => i !== idx);
+  try {
+    writeFolderServers(data);
+  } catch (e) {
+    return { ok: false, error: "config-unwritable" };
+  }
+  if (manager) manager.removeServer(clean);
+  if (o.reload !== false) await loadAll();
+  return { ok: true, servers: getStatus() };
+}
+
 module.exports = {
   loadAll,
   getAllTools,
@@ -304,4 +481,9 @@ module.exports = {
   getStatus,
   getManager,
   CONFIG_FILE,
+  validateRemoteUrl,
+  isPrivateIp,
+  isLiteralIp,
+  addRemoteServer,
+  removeRemoteServer,
 };

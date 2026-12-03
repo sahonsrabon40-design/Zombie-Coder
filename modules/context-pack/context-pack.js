@@ -85,9 +85,14 @@ function createContextPack(opts) {
     }
   }
 
-  function saveAgentMemory(agentId, sessionId, entry) {
+  function saveAgentMemory(agentId, sessionId, entry, opts) {
     if (typeof agentId !== "string" || !agentId) return { ok: false, error: "agent required" };
     if (typeof sessionId !== "string" || !sessionId) return { ok: false, error: "session required" };
+    // Phase T: the cap is a runtime knob (agent_memory_max_entries).
+    const maxEntries =
+      opts && Number.isInteger(opts.maxEntries) && opts.maxEntries > 0
+        ? Math.min(opts.maxEntries, 50)
+        : MEMORY_MAX_ENTRIES;
     const e = entry || {};
     const clean = {
       at: Date.now(),
@@ -97,7 +102,7 @@ function createContextPack(opts) {
     const row = db.prepare("SELECT entries FROM agent_memory WHERE agent_id = ? AND session_id = ?").get(agentId, sessionId);
     const entries = parseEntries(row ? row.entries : "[]");
     entries.push(clean);
-    const kept = entries.slice(-MEMORY_MAX_ENTRIES);
+    const kept = entries.slice(-maxEntries);
     const now = Date.now();
     db.prepare(
       "INSERT INTO agent_memory (agent_id, session_id, project_dir, created_at, updated_at, entries) VALUES (?, ?, ?, ?, ?, ?)" +
@@ -114,11 +119,16 @@ function createContextPack(opts) {
   }
 
   // ── The 3-layer loader (#34) ──
+  // Phase T: the budgets are runtime knobs (context_budget_*). Each
+  // layer budget is an optional override; without it the default stands.
   function injectContext(spec) {
     const s = spec || {};
     const budget = Number.isFinite(s.budget) && s.budget > 0 ? s.budget : DEFAULT_BUDGET;
-    const ssot = readSSOT(s.projectDir, SSOT_BUDGET);
-    const syllabus = readSyllabusText(s.projectDir, SYLLABUS_BUDGET);
+    const ssotBudget = Number.isFinite(s.ssotBudget) && s.ssotBudget >= 0 ? s.ssotBudget : SSOT_BUDGET;
+    const syllabusBudget = Number.isFinite(s.syllabusBudget) && s.syllabusBudget >= 0 ? s.syllabusBudget : SYLLABUS_BUDGET;
+    const memoryBudget = Number.isFinite(s.memoryBudget) && s.memoryBudget >= 0 ? s.memoryBudget : MEMORY_BUDGET;
+    const ssot = readSSOT(s.projectDir, ssotBudget);
+    const syllabus = readSyllabusText(s.projectDir, syllabusBudget);
     const memory = getAgentMemory(s.agentId, s.sessionId);
     const parts = [];
     const layers = {
@@ -135,7 +145,7 @@ function createContextPack(opts) {
         return "user: " + input + "\nassistant: " + answer;
       });
       const memoryText = lines.join("\n");
-      const trimmed = trimText(memoryText, MEMORY_BUDGET);
+      const trimmed = trimText(memoryText, memoryBudget);
       layers.agentMemory.chars = trimmed.length;
       parts.push("AGENT MEMORY (last " + memory.length + " turns, this session):\n" + trimmed + "\n--- END AGENT MEMORY ---");
     }

@@ -401,10 +401,20 @@
 - একই নিয়ম `handleChatStream`-এও: `runChatLoop`-কে `.catch()` দিয়ে মোড়ানো হয়েছে।
 - অবস্থা: ঠিক হয়েছে (ফেজ P) — টেস্টে ধরা পড়েছে (প্রথম রানে ১৩০s+ হ্যাং)
 
+## টুকরো ৭৫ — মেমরিতে raw উত্তর রাখলে আসল নাম আবার প্রোভাইডারে ফিরে যায়
+- handleChat-এ `saveAgentTurn()`-এ `out.answer` (raw — আসল মডেল নামসহ) পাঠানো হতো, `sanitizeAnswer()`-এর আগে। মেমরিতে আসল নাম জমা হতো, আর পরের কলে `injectContext()` সেটা system prompt-এ ঢুকিয়ে প্রোভাইডারে পাঠাতো — Step 3-র লিক-ফিক্স (M5) ঘুরিয়ে ভেঙে যেত।
+- এক করতে হবে: সংরক্ষণের আগে strip — `sanitizeAnswer()`-এর ফলটাই মেমরিতে যায়, raw উত্তর কখনো স্টোরে যায় না। strip করা মানই একমাত্র সত্য (single source of truth)।
+- অবস্থা: ঠিক হয়েছে (ফেজ R) — end-to-end টেস্টে ধরা পড়েছে (মেমরির এন্ট্রিতে আসল নাম নেই, strip করা উত্তর আছে)
+
 ## টুকরো ৭৪ — স্ট্যাটের last_ok_at/last_fail_at একে অপরকে মুছে ফেলে
 - provider_stats-এ `last_ok_at` আর `last_fail_at` দুটোই ছিল — কিন্তু upsert-এ দুটোকে `excluded.<col>` দিয়ে সরাসরি বসানো হতো। একটা failure-তে `last_ok_at` ০ হয়ে যেত (আগের success-এর সময় হারিয়ে যেত), একটা success-তে `last_fail_at` ০ হয়ে যেত। "শেষ success কখন" — এই প্রশ্নের উত্তরই হারিয়ে যেত।
 - এক করতে হবে: সময়ের কলামে শুধু non-zero মান বসাতে হবে — `CASE WHEN excluded.last_ok_at > 0 THEN excluded.last_ok_at ELSE last_ok_at END`। জমা হওয়া সংখ্যা (calls/errors/tokens) বাড়ে, সময়ের কলাম শুধু এগোয়, কখনো পেছায় না।
 - অবস্থা: ঠিক হয়েছে (ফেজ Q) — unit test-এ ধরা পড়েছে (failure-র পর last_ok_at বেঁচে আছে কিনা যাচাই)
+
+## টুকরো ৭৬ — normalizer-এর মাঝ দিয়ে গেলে এররের চ্যানেল throw, ফিল্ড নয়
+- `runWebSearch()` delegate-এর ফলাফল `normalizeResults()` দিয়ে নেয় — delegate `{results, searchError}` অবজেক্ট ফেরত দিলে normalizer শুধু `.results` নেয়, আর `searchError` হারিয়ে যায় (`searchError: ""` হয়ে যায়)। এরর থাকা সত্ত্বেও কলার ভাবে সার্চ সফল হয়েছে — ভুলটা নীরব, টেস্ট ছাড়া ধরা যায় না।
+- এক করতে হবে: normalizer-এর মাঝ দিয়ে যাওয়া delegate-এর এররের চ্যানেল throw হতে হবে — array ফেরত দিলে সাফল্য, throw করলে এরর। একটা ফাংশন দুই চ্যানেলে (array + error ফিল্ড) ফেরত দিলে, মাঝের normalizer একটা চ্যানেল খেয়ে ফেলে। মডিউলের `search()` নিজে `{results, searchError}` ফেরত দেয় (সরাসরি ব্যবহারে ঠিক), কিন্তু interpreter-এর delegate সেটাকে throw-এ বদলে দেয়।
+- অবস্থা: ঠিক হয়েছে (ফেজ S) — api.js-র delegate-এ `searchError` থাকলে throw; end-to-end টেস্টে ফেল করা সার্চে `searchError: "search engine returned HTTP 500"` আসে, ফলাফল খালি থাকে
 
 ## অপটিমাইজেশনের নীতি
 1. একটা কাজ, একটা ফাংশন, একটা জায়গা।

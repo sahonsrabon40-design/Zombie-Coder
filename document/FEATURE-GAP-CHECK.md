@@ -33,9 +33,13 @@
 | ফেজ P — ইচ্ছে করে করা হয়নি / বাকি | #১১৬/#১১৭ mcp-remote add/remove (external-mcp.js-এ add/remove মিউটেশন নেই — নতুন কোড লাগবে, শুধু ওয়্যারিং নয়), #১১৮ `/api/chat/upload` (multipart পার্সিং লাগবে), #১৩২ `/api/connect` (GAP), #৮ config mutation (GAP), #১০৮ `/mcp` (আলাদা সার্ভার, পোর্ট ৫৪০০), #৭২ Pusher/SSE push (push ফাংশন কোথাও নেই — P2), #৬৮ TransportAdapter (P2) | পরের ধাপে |
 | ফেজ Q — Usage Tracking + Admin Observability (#২২/#৯২/#৯৩/#৯৫, ৪৭/৪৭ + ৪২/৪২ টেস্ট) | নতুন মডিউল `modules/usage-tracking/usage-tracking.js` (`createUsageTracker` — ৮টা টেবিল: provider/model/agent/tool/domain stats + request_log + session_log + tool_overrides; #২২-এর ১৪টা ফাংশন একই নামে) + api.js-এ ওয়্যারিং: `callModel`/`callModelStream`-এ `recordModelCall()` (প্রতিটা কলে model/agent/provider স্ট্যাট + request_log, টোকেন সহ; DB error চ্যাট ভাঙে না), `callProviderOnce`/`callProviderStreamOnce`-এ `usage` পাস, `runChatLoop`-এ টুল কল + domain রেকর্ড + BUILTIN_TOOLS `isToolEnabled` দিয়ে ফিল্টার (disabled টুল মডেলকে দেওয়া হয় না — dispatcher description থেকে নাম হারায়, dispatch "unknown-tool" দিয়ে reject করে)। নতুন রুট (admin-only): `GET /api/admin/stats` (#৯৫), `GET /api/admin/tools` (#৯২), `POST /api/admin/tools` (#৯৩, শুধু known টুল)। #১২৭ `GET /api/admin/rate-limits` আগেই ওয়্যার ছিল (ফেজ N) — গ্যাপ চেকের stale row ঠিক করা হয়েছে। | `modules/usage-tracking/test-usage-tracking.js` (৪৭/৪৭, in-memory DB) + `tests/test-phase-q.js` (৪২/৪২, ক্যানড প্রোভাইডার দিয়ে end-to-end — টোকেন ১+১, disable করলে get_time হারায় + errors ১); মোট ১,২১৬ টেস্ট, ০ fail; লাইভ বুট ok |
 | ফেজ Q — ইচ্ছে করে করা হয়নি / বাকি | #৯৪ `GET /api/admin/session-log` (P2 — session_log টেবিল আছে, রুট বাকি), #১১৬/#১১৭ mcp-remote add/remove, #৮ config mutation, #৪৬ real web search, #৭১ WebSocket, #১৩২ connect। MCP টুলের on/off স্টোরে আছে (POST রুট known টুল চেক করে), কিন্তু mission পথে MCP টুল ফিল্টার করা হয়নি — শুধু chat পথের BUILTIN_TOOLS ফিল্টার করা হয়েছে (follow-up)। | পরের ধাপে |
+| ফেজ R — Context Pack (ট্রে) (#২৯/#৩২/#৩৩/#৩৪, ৩৮/৩৮ + ২৭/২৭ টেস্ট) | নতুন মডিউল `modules/context-pack/context-pack.js` (`createContextPack` — `injectContext()` ৩-স্তর: SSOT ২৫০০ + সিলেবাস ২৫০০ + এজেন্ট মেমরি ১০০০, মোট বাজেট ৬০০০ অক্ষর; `readSSOT()`; `saveAgentMemory()`/`getAgentMemory()` — SQLite `agent_memory` টেবিল, পার-এজেন্ট পার-সেশন, সর্বোচ্চ ১০ এন্ট্রি, প্রতি ফিল্ড ৫০০ অক্ষর; `readClients()`/`saveClient()`/`flushClientsSync()`/`updateClientHeartbeat()` — `clients.json` data dir-এ)। thin `api.js` ওয়্যার: boot-এ `state.contextPack` তৈরি; `resolveContextCtx()` (body.project বা সেশনের working_dir → projectDir + sessionId); `buildSystemPrompt()` (persona + context pack — chat/mission, JSON + SSE); `saveAgentTurn()` (chat/mission-এর পর এজেন্ট মেমরি সংরক্ষণ — সংরক্ষিত উত্তর strip করা, আসল নাম কখনো স্টোরে যায় না); প্রতিটি authenticated request-এ `updateClientHeartbeat()`; `GET /api/clients` (persisted + live session মার্জ)। | `modules/context-pack/test-context-pack.js` (৩৮/৩৮, in-memory DB + temp dir); `tests/test-phase-r.js` (২৭/২৭, ক্যানড প্রোভাইডার দিয়ে end-to-end — system prompt-এ SSOT + সিলেবাস + এজেন্ট মেমরি যাচাই, project ছাড়া context নেই, clients.json যাচাই); মোট ১,২৮১ টেস্ট, ০ fail (test-app-root-check ৪/৪ সহ); লাইভ বুট ok (health, ৪০১ without auth) |
+| ফেজ R — ইচ্ছে করে করা হয়নি / বাকি | `/api/input` পথে context pack ইনজেক্ট হয় না — web interpreter নিজের system prompt বানায় (`opts.systemPrompt: null`), তাই `buildSystemPrompt()`-এর context সেখানে উপেক্ষিত হয় (follow-up: interpreter-এর system prompt-এ context pack যোগ করা)। #৯৪ session-log রুট (P2), #১১৬/#১১৭ mcp-remote add/remove, #৮ config mutation, #৪৬ real web search, #৭১ WebSocket, #১৩২ connect। mission পথে MCP টুল on/off ফিল্টার এখনো বাকি (ফেজ Q-র follow-up)। | পরের ধাপে |
+| ফেজ S — Real Web Search (#৪৬, ১৮/১৮ + ২৫/২৫ টেস্ট) | নতুন মডিউল `modules/web-search/web-search.js` (`createWebSearch` — DuckDuckGo HTML, Node 24 global fetch, কোনো API key নেই, কোনো key স্টোরেজ নেই; ফেল করলে সৎ `searchError` — ভুয়া ফলাফল কখনো নয়; timeout ১০s, cap ডিফল্ট ৫, সর্বোচ্চ ১০; `uddg` রিডাইরেক্ট থেকে আসল URL বের করে, HTML entity/tag strip করে)। thin `api.js` ওয়্যার: বুটের "db" ধাপে `state.webSearch` তৈরি (`WEB_SEARCH_URL` দিয়ে endpoint বদলানো যায়, টেস্টে ক্যানড সার্ভার; না থাকলে DuckDuckGo); `POST /api/input`-এ `webSearch` delegate (interpreter-এর `runWebSearch()` দিয়ে — delegate array ফেরত দেয় বা throw করে, throw-এর message-ই `searchError` হয়, চ্যাট তবু চলে)। সার্চ রিকোয়েস্টে শুধু query যায় — আমাদের key, মডেল নাম, সার্ভার পাথ কিছুই যায় না। | `modules/web-search/test-web-search.js` (১৮/১৮, ক্যানড লোকাল সার্চ সার্ভার — আসল ইন্টারনেট ছোঁয়া হয় না; cap, uddg decode, ৫০০/block/no-results/timeout/connection-refused সব সৎ এরর); `tests/test-phase-s.js` (২৫/২৫, ক্যানড প্রোভাইডার + ক্যানড সার্চ সার্ভার দিয়ে end-to-end — `/api/input`-এ আসল ফলাফল আসে, ফেল করলে সৎ এরর + চ্যাট তবু চলে, সার্চ ছাড়া chat আগের মতো); মোট ১,৩২৪ টেস্ট, ০ fail (test-app-root-check ৪/৪ সহ); লাইভ বুট ok (health, ৪০১ without auth) |
+| ফেজ S — ইচ্ছে করে করা হয়নি / বাকি | `/api/input` পথে context pack ইনজেক্ট এখনো হয় না (ফেজ R-র follow-up)। #৯৪ session-log রুট (P2), #১১৬/#১১৭ mcp-remote add/remove, #৮ config mutation, #৭১ WebSocket, #১৩২ connect। mission পথে MCP টুল on/off ফিল্টার এখনো বাকি (ফেজ Q-র follow-up)। আসল DuckDuckGo-র বিরুদ্ধে লাইভ সার্চ প্রমাণ বাকি (ক্যানড সার্ভার দিয়ে যাচাই হয়েছে; আসল endpoint-এ নেটওয়ার্ক/ব্লক আচরণ ভিন্ন হতে পারে — UNVERIFIED)। | পরের ধাপে |
 | ধাপ ৩ — ইচ্ছে করে করা হয়নি | L6 `public/admin.html` (মৃত কোড, সার্ভ হয় না) — মুছিনি, কারণ এটা অ্যাডমিন প্যানেলের (#৯০/#৯১) HTML, পরে Phase M auth-এ আপডেট হবে; L2/L3 (admin-only রুট) — সীমানা ঠিক, ফিক্স লাগে না | ডক: `document/phase/STEP-3-LEAK-FIXES.md` |
 
-বাকি: PRESENT-NOT-WIRED ২৭টা (POST রুট #১০৮/#১১৮ + নন-রুট মডিউল #২/#৯/#১১/#২৪/#২৬/#৩০/#৩৬/#৪১/#৪২/#৪৩/#৫২/#৫৩/#৫৪/#৫৫/#৫৬/#৫৭/#৫৮/#৬৩/#৬৪/#৬৭/#৬৯/#৭০/#৭৩ + অ্যাডমিন প্যানেল #৯০/#৯১) + P1-এর ১০টা (#৮, #২৯, #৩২, #৩৩, #৩৪, #৪৬, #৭১, #১১৬, #১১৭, #১৩২) + P2-এর ১৯টা — পরের ধাপে। ফেজ Q-তে বানানো হয়েছে: #২২/#৯২/#৯৩/#৯৫ (usage tracking + admin stats/tools) — COVERED-NEW ৭ → ১১; #১২৭ ফেজ N-এ ওয়্যার হয়েছিল, stale row ঠিক করা হয়েছে — WIRED-COPIED ৩৬ → ৩৭; GAP ৪৪ → ৩৯। (#৪৪ PARTIAL, #১০৫ COVERED-NEW (আংশিক) — ওরা PRESENT-NOT-WIRED নয়। #৮১–৮৩/#১২৯ ফেজ N-এ ওয়্যার হয়েছিল, কিন্তু মূল টেবিলে ভুল করে PRESENT-NOT-WIRED লেখা ছিল — এই ধাপে ঠিক করা হয়েছে।)
+বাকি: PRESENT-NOT-WIRED ২৭টা (POST রুট #১০৮/#১১৮ + নন-রুট মডিউল #২/#৯/#১১/#২৪/#২৬/#৩০/#৩৬/#৪১/#৪২/#৪৩/#৫২/#৫৩/#৫৪/#৫৫/#৫৬/#৫৭/#৫৮/#৬৩/#৬৪/#৬৭/#৬৯/#৭০/#৭৩ + অ্যাডমিন প্যানেল #৯০/#৯১) + P1-এর ৫টা (#৮, #৭১, #১১৬, #১১৭, #১৩২) + P2-এর ১৯টা — পরের ধাপে। ফেজ S-তে বানানো হয়েছে: #৪৬ (real web search — DuckDuckGo HTML, কোনো API key নেই) — COVERED-NEW ১৫ → ১৬; GAP ৩৫ → ৩৪। **আর একই সাথে পুরনো ভুল ঠিক করা হয়েছে: ফেজ L/M/N-তে বানানো ১০টা ফিচার (#১৪/#১৫/#২১/#৭৭/#৭৮ ফেজ N, #২৩ ফেজ L, #১২০/#১২১/#১২২/#১২৩ ফেজ M) মূল টেবিলে এতদিন GAP লেখা ছিল — অথচ প্রগ্রেস টেবিলে সেগুলো বানানো হিসেবে লেখা ছিল। তাই পুরনো GAP ৩৫ সংখ্যাটা stale ছিল (আসল GAP তখনই ২৫ ছিল, ৩৫ নয়)। ফেজ S-তে এই ১০টা row ঠিক করা হয়েছে — COVERED-NEW ১৬ → ২৬; GAP ৩৪ → ২৪ (P0: ০, P1: ৫, P2: ১৯)।** ফেজ R-তে বানানো হয়েছে: #২৯/#৩২/#৩৩/#৩৪ (context pack — SSOT auto-inject + per-agent memory + client persistence + ৩-স্তর loader) — COVERED-NEW ১১ → ১৫; GAP ৩৯ → ৩৫। ফেজ Q-তে বানানো হয়েছে: #২২/#৯২/#৯৩/#৯৫ (usage tracking + admin stats/tools) — COVERED-NEW ৭ → ১১; #১২৭ ফেজ N-এ ওয়্যার হয়েছিল, stale row ঠিক করা হয়েছে — WIRED-COPIED ৩৬ → ৩৭। (#৪৪ PARTIAL, #১০৫ COVERED-NEW (আংশিক) — ওরা PRESENT-NOT-WIRED নয়। #৮১–৮৩/#১২৯ ফেজ N-এ ওয়্যার হয়েছিল, কিন্তু মূল টেবিলে ভুল করে PRESENT-NOT-WIRED লেখা ছিল — এই ধাপে ঠিক করা হয়েছে।)
 
 ## বেসলাইন — নতুন thin api.js আসলে কী করে
 
@@ -68,27 +72,27 @@
 | 11 | System Identity (৩৭৫) | PRESENT-NOT-WIRED | `modules/system-identity.js` — `getIdentity()`/`identityHeaders()`/`identityPromptBlock()` আছে; thin api.js আইডেনটিটি ব্লক/হেডার পাঠায় না | — |
 | 12 | Provider Registry + Dynamic Routing (৫৫৫) | PARTIAL | `seedModels()`/`syncProviders()`/`loadDbProviders()` ওয়্যার (models); কিন্তু `loadProvidersFromDb`-এর key-decrypt + কনফিগে প্রয়োগ নেই; `providerSummary`/`providerModelStates` GAP | P1 (অনুপস্থিত অংশ) |
 | 13 | Competition Router (৬৯৮) | PARTIAL | `provider/models/model-registry.js` — `resolveModel()` ওয়্যার (এক প্রোভাইডার, fail-closed); প্রায়োরিটি বুটে গণনা হয় কিন্তু রিকোয়েস্টের সময় পড়া হয় না | — |
-| 14 | Fallback: সব মিলে যাওয়া প্রোভাইডার খোঁজা (৭৪০) | GAP | `resolveAllProviders()` নেই; প্রথম প্রোভাইডার ফেল করলে thin api.js ৫০৩ দেয় | P1 |
-| 15 | Fallback: পরের প্রোভাইডার খোঁজা (৭৫৮) | GAP | `findNextProvider()` নেই — সুস্থ পরের প্রোভাইডারে যাওয়ার লজিক নেই | P1 |
+| 14 | Fallback: সব মিলে যাওয়া প্রোভাইডার খোঁজা (৭৪০) | COVERED-NEW | ফেজ N — `provider/provider-health/provider-health.js` `resolveAllProviders()` (২৬/২৬) + thin `api.js` fallback-এ ওয়্যার | P1 |
+| 15 | Fallback: পরের প্রোভাইডার খোঁজা (৭৫৮) | COVERED-NEW | ফেজ N — `provider/provider-health/provider-health.js` `findNextProvider()` (২৬/২৬) + thin `api.js` fallback-এ ওয়্যার | P1 |
 | 16 | Ensure directories (৭৭১) | WIRED-COPIED (আংশিক) | thin api.js বুটের "db" ধাপে শুধু data dir `mkdir` করে; LOG_DIR/CACHE_DIR ইত্যাদি করে না | — |
 | 17 | Model + Provider Masking (২৯৭৬) | PARTIAL (P1) | `parseModelsEnv`/`parseCustomModelsEnv`/`modelName`/`apiModelName` ওয়্যার (models); **ধাপ ৩ (লিক ফিক্স) — ঠিক হয়েছে:** `checkLeak()` এখন api.js-এ ডাকা হয় + `stripRealNames()` উত্তরে আসল নাম মুছে alias বসায় (M5); `/v1/models`, `/api/agents`, `/api/normalize-list` শুধু alias ফেরত দেয় (H1/H2); চ্যাটের `model` ফিল্ড alias (L4); `verifySingle`/`verifyCodeClaims`-এ আসল নামের চেক (L5, realNames প্যারামিটার); `noteSwap`/`getSwapNotice` এখনো GAP | P1 |
 | 18 | Gemini API call — নন-স্ট্রিমিং (৩৩১১) | WIRED-COPIED | `provider/gemini.js` — `chat()` (`:generateContent`) via `provider/index.js` `chat()`; thin api.js `callModel()` থেকে ওয়্যার | — |
 | 19 | Gemini streaming (৩৪১০) | WIRED-COPIED | `provider/gemini.js` — `chatStream()` (`:streamGenerateContent?alt=sse`) + `provider/index.js` `chatStream()` আছে; thin api.js কল করে না, SSE রুট নেই | — Phase P: provider `chatStream()` ওয়্যার — `callModelStream()` + `handleChatStream()` (SSE) দিয়ে গেটওয়ে স্ট্রিম করে। |
 | 20 | Provider admin — save/test/sync/delete/validate (২০৭৮–২৬১৯) | GAP | কোনো বাস্তবায়ন নেই; শুধু ওয়্যার-না-হওয়া `lib/admin-routes.js`-এ `ctx.saveProviderFromAdmin` ইত্যাদি রেফারেন্স ঝুলছে | P2 |
-| 21 | Provider health + rate-limit (১১৮৯১–১২১৫১) | GAP | `getProviderHealth`/`markProviderSuccess`/`markProviderFailure`/`isProviderHealthy`/`providerHealthReport`/`getRateLimitState`/`isRateLimited`/`setRateLimited`/`checkRateLimit` সব নেই; অ্যাডাপ্টারের `rate_limited` ফ্ল্যাগ কেউ দেখে না | P1 |
+| 21 | Provider health + rate-limit (১১৮৯১–১২১৫১) | COVERED-NEW | ফেজ N — `provider/provider-health/provider-health.js` health ledger (unknown/up/down) + TTL/cooldown + ৪২৯ স্টেট + `healthReport()`/`rateLimitReport()` (২৬/২৬) + thin `api.js` `/health.providers` | P1 |
 | 22 | Usage tracking (৭৯৩৭) | COVERED-NEW | ফেজ Q — `modules/usage-tracking/usage-tracking.js` (`createUsageTracker`): ১৪টা ফাংশন একই নামে + ৮টা টেবিল (`provider_stats`/`model_stats`/`agent_stats`/`tool_stats`/`domain_stats`/`request_log`/`session_log`/`tool_overrides`); api.js-এ `recordModelCall()` দিয়ে প্রতিটা কলে রেকর্ড | P1 (প্রোভাইডার অংশ), P2 (বাকি) |
-| 23 | Tool Execution Loop — `callModelWithTools` (৩৮৯৬) | GAP | টুল-লুপ কোথাও নেই; thin api.js টুল পাঠায় না, `tool_calls` পড়ে না; `modules/tool-dispatcher/tool-dispatcher.js` `dispatch()` শুধু যাচাই/রুট করে — নিজেই বলে "Does NOT execute anything" | **P0** |
+| 23 | Tool Execution Loop — `callModelWithTools` (৩৮৯৬) | COVERED-NEW | ফেজ L — `modules/tool-loop/tool-loop.js` (২৯/২৯) + thin `api.js` `handleChat`-এ ওয়্যার (`runChatLoop()` — dispatcher টুল + `dispatch()`, টুল ফলাফল আবার মডেলে যায়) | **P0** |
 | 24 | Input Pattern Recognition Engine (৪০২৩) | PRESENT-NOT-WIRED | `modules/input-classifier.js` — `classifyInput()` + `modules/intent.js` — `classifyIntent()`/`planExecution()` আছে, thin api.js থেকে কলার নেই | — |
 | 25 | Smart Agent Router (৪২০৮) | PARTIAL | `modules/mission/mission-router.js` — `routeSingle()` ওয়্যার (ডোমেইন-স্কোর, এক এজেন্ট); `selectRelevantAgents` মাল্টি-এজেন্ট সিলেকশন ওয়্যার হয় না | — |
 | 26 | Legacy: Simple Greeting Check (৪২৬০) | PRESENT-NOT-WIRED | `greetingPatterns` আছে `modules/input-classifier.js`-এ, ওয়্যার হয় না; গ্রিটিং পুরো মডেল কলে যায় (শর্ট-সার্কিট নেই) | — |
 | 27 | Tool schema / catalog — `toolSchema`, `mcpToolsToOpenAI`, `searchToolCatalog`, `lazyToolCatalog`, `sanitizeTools`, `sanitizeMessages`, `toolBudgetIntent` (৫০০৩–৫২২৮) | PARTIAL | `modules/tool-dispatcher/tool-dispatcher.js` — `buildDispatcherTool()` (একটি `dispatch_tool` স্কিমা) + keyword match + `lib/tool-budget.js` আছে, সব ওয়্যার হয় না; `toolSchema(name)`/`mcpToolsToOpenAI()`/`tool_search` লুপ/`logToolBudget()` নেই | — |
 | 28 | Auto SSOT System (৭৭৫) | PARTIAL (P1) | `modules/workspace.js` — `ensureWorkspace()` স্ট্যাটিক `SSOT.md` টেমপ্লেট সিড করে; `scanProject()`/`buildTree()`/`generateSSOT()`/`readSSOT()`/`refreshSSOT()` কোথাও নেই | P1 |
-| 29 | SSOT Auto-Inject (৬১৯৩) | GAP | প্রম্পটে SSOT ঢোকানো হয় না; thin api.js `loadAgentPrompt()` শুধু পার্সোনা টেক্সট পাঠায় | P1 |
+| 29 | SSOT Auto-Inject (৬১৯৩) | COVERED-NEW | ফেজ R — `modules/context-pack/context-pack.js` `readSSOT()` (SSOT ফাইল পড়ে, বাজেটে কেটে) + thin `api.js` `buildSystemPrompt()` (persona + context pack) | P1 |
 | 30 | Syllabus — auto/read/bootstrap/write/learn (১১৯৮) | PRESENT-NOT-WIRED | `modules/syllabus.js` — `ensureSyllabus()`/`readSyllabus()`/`recordLearning()` একই কাজ করে; thin api.js থেকে কলার নেই, টাস্কের পর auto-learn হুকের কলার নেই | — |
 | 31 | Project / session memory (১১৯৮) | PARTIAL (P1) | `modules/project-memory.js` — `createProjectMemory()` (SQLite WAL) + `modules/sessions.js` — `SessionStore` (bounded turns, archive) আছে, ওয়্যার হয় না; archive/search আংশিক (`_index.json` keyword ইনডেক্স নেই) | P1 |
-| 32 | Per-agent memory — `saveAgentMemory`/`getAgentMemory` | GAP | পার-এজেন্ট পার-সেশন মেমরি ফাইল/স্টোর নতুন রিপোর কোথাও নেই | P1 |
-| 33 | Client list persistence (২৬৭৪) | GAP | `readClients()`/`saveClient()`/`flushClientsSync()`/`updateClientHeartbeat()` নেই; `clients.json` শুধু একটি টেস্টে (`tests/data-cleanup-check.js`) আছে | P1 |
-| 34 | `injectContext()` — ৩-স্তর কনটেক্সট লোডার: SSOT + সিলেবাস + এজেন্ট মেমরি (১১০৯২) | GAP | জোড়া দেওয়ার কম্পোজার নেই; সবচেয়ে কাছের `modules/context.js` — `buildPromptContext()` শুধু ফাইল বাছাই/কাটছাঁট করে, SSOT/সিলেবাস/এজেন্ট-মেমরি লোড করে না, ওয়্যারও হয় না | P1 |
+| 32 | Per-agent memory — `saveAgentMemory`/`getAgentMemory` | COVERED-NEW | ফেজ R — `modules/context-pack/context-pack.js` `saveAgentMemory()`/`getAgentMemory()` (SQLite `agent_memory` টেবিল, পার-এজেন্ট পার-সেশন, সর্বোচ্চ ১০ এন্ট্রি, প্রতি ফিল্ড ৫০০ অক্ষর) + thin `api.js` `saveAgentTurn()` (chat/mission-এর পর সংরক্ষণ) | P1 |
+| 33 | Client list persistence (২৬৭৪) | COVERED-NEW | ফেজ R — `modules/context-pack/context-pack.js` `readClients()`/`saveClient()`/`flushClientsSync()`/`updateClientHeartbeat()` (`clients.json` data dir-এ, প্রতিটি authenticated request-এ heartbeat) + thin `api.js` `GET /api/clients` (persisted + live session মার্জ) | P1 |
+| 34 | `injectContext()` — ৩-স্তর কনটেক্সট লোডার: SSOT + সিলেবাস + এজেন্ট মেমরি (১১০৯২) | COVERED-NEW | ফেজ R — `modules/context-pack/context-pack.js` `injectContext()` (৩ স্তর: SSOT ২৫০০ + সিলেবাস ২৫০০ + এজেন্ট মেমরি ১০০০, মোট বাজেট ৬০০০ অক্ষর) + thin `api.js` `resolveContextCtx()` (body.project বা সেশনের working_dir) + `buildSystemPrompt()` (chat/mission-এ ওয়্যার) | P1 |
 | 35 | Note store — `initNoteStore`/`getNote`/`setNote`/`listNotes`/`cleanNotes`/`flushSync` | PARTIAL (P2) | `note-store.js` — ৬টি ফাংশনই আছে; thin api.js শুধু `initNoteStore()` কল করে, get/set/list/clean/flush কেউ ব্যবহার করে না | P2 |
 | 36 | Full Mission Execute — `executeMission`, phase 1/2/3 (৫৮১৫) | PRESENT-NOT-WIRED | `modules/mission/mission-executor.js` — `executeMission()` সম্পূর্ণ (phase 1, debate+challenge, combiner, sync `runAgent` সিম); thin api.js ইমপোর্ট করে না (শুধু রাউন্ড কনস্ট্যান্ট নেয়), `handleMission()` একই ধাপ ইনলাইন async করে | — |
 | 37 | Single Agent Execute — `executeSingleAgent`, সিস্টেম-প্রম্পট বিল্ডার, `getEffectiveDir` (৬২৬১) | PARTIAL (P1) | `modules/mission/mission-executor.js` — `executeSingle()` + thin api.js `handleChat()` রুট→কল→verify কভার করে; নেই: টুল, পার-সেশন workspace, `sanitizeForModel`, সিস্টেম-প্রম্পট বিল্ডার (শুধু পার্সোনা স্ট্রিং), `getEffectiveDir` (web/paths প্রজেক্ট ডিরেক্টরি রেজলভ করে, সেশন ডিরেক্টরি নয়) | P1 |
@@ -100,7 +104,7 @@
 | 43 | Context builder — `buildPromptContext`/`findRelevantFiles`/`sliceContext` | PRESENT-NOT-WIRED | `modules/context.js` আছে; thin api.js ব্যবহার করে না | — |
 | 44 | Skills loading — `loadSkills`/`loadInstructions` (৫২৫৩) | PARTIAL (P2) | `modules/skills/skills.js` — `parseSkillText()`/`createSkillLoader().loadSkill()`/`listSkills()` লোকাল YAML-frontmatter Markdown পার্স করে, ওয়্যার হয় না; পুরনো `GIT_SKILLS_URL`/`GIT_INSTRUCTIONS_URL` থেকে Git ডাউনলোডের সমতুল্য নেই | P2 |
 | 45 | Git Runtime Download — `downloadFromGit` (১৭৪৫) | GAP | `downloadFromGit()` কোথাও নেই; `GIT_PERSONAS_URL`/`GIT_SKILLS_URL`/`GIT_INSTRUCTIONS_URL` অব্যবহৃত | P2 |
-| 46 | Web search — `webSearch()` DuckDuckGo স্ক্র্যাপ (৫৩০২) | GAP | আসল HTTP সার্চ বাস্তবায়ন কোথাও নেই; `modules/web/web-interpreter.js` `runWebSearch()` শুধু ইনজেক্ট করা delegate কল করে, thin api.js delegate দেয় না | P1 Phase P: `/api/input` ওয়্যার হয়েছে, কিন্তু webSearch delegate দেওয়া হয়নি — `runWebSearch()` "no web search adapter" ফেরত দেয় (সৎ এরর, ফেল নয়)। |
+| 46 | Web search — `webSearch()` DuckDuckGo স্ক্র্যাপ (৫৩০২) | COVERED-NEW | ফেজ S — `modules/web-search/web-search.js` `createWebSearch()` (DuckDuckGo HTML, Node fetch, কোনো API key নেই; ফেল করলে সৎ `searchError`, ভুয়া ফলাফল নয়) + thin `api.js` `POST /api/input`-এ `webSearch` delegate (interpreter-এর `runWebSearch()` দিয়ে) | P1 |
 | 47 | autoWebSearch — মডেল আউটপুটে `web_search:` মার্কার (৫৩৬৬) | PARTIAL (P2) | `modules/web/web-interpreter.js` — `classifyWebInput()` সার্চ ট্রিগার ধরে, `interpret()` ইনজেক্ট করা delegate চালায় (ওয়্যার হয় না); মডেল-আউটপুট মার্কার থেকে সার্চের পথ বাস্তবায়িত নয় | P2 |
 | 48 | Emoji Strip Utility (১৬০০) | GAP | `stripEmoji()` নতুন রিপোর কোথাও নেই | P2 |
 | 49 | Logger — `log()` লেভেল/ক্যাটাগরি, দৈনিক .log ফাইল (১৬১২) | WIRED-COPIED (আংশিক) | `lib/zc-log.js` — `info()`/`warn()`/`fail()` (JSONL) `provider/index.js` থেকে ব্যবহৃত হয়; thin api.js নিজে `console.log` ব্যবহার করে; দৈনিক `.log` ফাইল + রঙিন কনসোল `log()` নেই | — |
@@ -136,8 +140,8 @@
 | 74 | `GET /` — UI ড্যাশবোর্ড | COVERED-NEW (আংশিক) | thin `api.js` — JSON এন্ডপয়েন্ট তালিকা দেয়; পুরনো `public/index.html` ড্যাশবোর্ড দেখাত (ফাইল রিপোতে আছে, সার্ভ হয় না) | — |
 | 75 | `GET /health` | COVERED-NEW (আংশিক) | thin `api.js` — ok/version/port/servedModels/agents দেয়; পুরনো প্রোভাইডার/rate-limit/domain/pusher-ও দিত। নোট: `tests/provider-health-honesty-check.js` পুরনো `/health.providers`/`provider_stats.last_error` আশা করে — এখনো মেলে না | — |
 | 76 | `GET /api/system` | WIRED-COPIED (Phase O) | `lib/system-info.js` — `collectSystemInfo()`/`compactSystemInfo()` ("for /api/system"); `start.js` (১৩৫৪) ব্যবহার করে; thin-এ রুট নেই Phase O: `GET /api/system (admin)` ওয়্যার (compact form only) — টেস্ট ৪৬/৪৬, লাইভে প্রমাণিত। | — |
-| 77 | `GET /api/rate-limit` | GAP | rate-limit স্টেট/স্ট্যাটাস কোথাও নেই; শুধু প্রোভাইডার অ্যাডাপ্টারে ৪২৯ ফ্ল্যাগ | P1 |
-| 78 | `POST /api/rate-limit/reset` | GAP | রিসেট করার মতো কিছু নেই | P1 |
+| 77 | `GET /api/rate-limit` | COVERED-NEW | ফেজ N — `provider/provider-health/provider-health.js` rate-limit স্টেট + thin `api.js` রুট (লাইভে প্রমাণিত) | P1 |
+| 78 | `POST /api/rate-limit/reset` | COVERED-NEW | ফেজ N — thin `api.js` রুট (admin) + provider-health ledger | P1 |
 | 79 | `GET /api/transports` | GAP | ট্রান্সপোর্ট ইনভেন্টরি এন্ডপয়েন্ট নেই; টুকরো আছে (UDS gateway, gRPC, stdio) কিন্তু তালিকা দেওয়ার রুট নেই | P2 |
 | 80 | `GET /identity` | WIRED-COPIED (Phase O) | `modules/system-identity.js` — `getIdentity()`/`identityHeaders()` + `domain-config.js`; রুট নেই Phase O: `GET /identity` ওয়্যার (identity.json created) — টেস্ট ৪৬/৪৬, লাইভে প্রমাণিত। | — |
 | 81 | `GET /v1/models` | WIRED-COPIED (Phase N) | `provider/index.js` — `listModels()` + `provider/models/boot-wiring.js` — `servedModels()` আছে; রুট নেই; thin `/health` শুধু সংখ্যা দেয় Phase N: `GET /v1/models` রুট ওয়্যার — লাইভে প্রমাণিত। | — |
@@ -179,10 +183,10 @@
 | 117 | `POST /api/mcp-remote/remove` | GAP | একই — remove মিউটেশন নেই | P1 |
 | 118 | `POST /api/chat/upload` | PRESENT-NOT-WIRED | `modules/chat-upload.js` — `saveUpload()` (সাইজ সীমা, sidecar, `buildAttachmentParts()`) সম্পূর্ণ লজিক; রুট নেই | — |
 | 119 | `GET /api/verify-session` | WIRED-COPIED (Phase O) | `lib/session-verify.js` — `verifySessionWithDomain()` (রিমোট-শুধু) + `lib/session-registry.js` — `getSession()` (লোকাল) আছে; পুরনো একত্রিত লোকাল+রিমোট ভেরিফাই, টোকেন চেক, ৬০/মিনিট রেট লিমিট নেই; রুট নেই Phase O: `GET /api/verify-session` ওয়্যার (local only; remote verify not wired (SSRF)) — টেস্ট ৪৬/৪৬, লাইভে প্রমাণিত। | — |
-| 120 | `POST /api/auth/verify` | GAP | api_key→সেশন ইস্যু নেই, `checkUserLimits` নেই; নতুন কোডে `users` টেবিলের ব্যবহার নেই | **P0** |
-| 121 | `POST /api/auth/session` | GAP | সেশন-টোকেন যাচাই (sessions টেবিলের বিপরীতে) নেই | **P0** |
-| 122 | `POST /api/auth/logout` | GAP | টোকেন বাতিল নেই; `lib/admin-session.js` ইন-মেমরি কুকি Map আলাদা মেকানিজম | **P0** |
-| 123 | `GET/POST/PUT/DELETE /api/admin/users` | GAP | users CRUD নেই; `lib/admin-routes.js` শুধু `/api/admin/agents`/`providers`/`models` কভার করে | **P0** |
+| 120 | `POST /api/auth/verify` | COVERED-NEW | ফেজ M — `modules/auth/auth.js` (৩৮/৩৮) + রুট (লাইভে প্রমাণিত — টোকেন ইস্যু হয়েছে) | **P0** |
+| 121 | `POST /api/auth/session` | COVERED-NEW | ফেজ M — `modules/auth/auth.js` (৩৮/৩৮) + রুট (লাইভে প্রমাণিত — সেশন যাচাই হয়েছে) | **P0** |
+| 122 | `POST /api/auth/logout` | COVERED-NEW | ফেজ M — `modules/auth/auth.js` (৩৮/৩৮) + রুট (লাইভে প্রমাণিত — logout → টোকেন মৃত → ৪০১) | **P0** |
+| 123 | `GET/POST/PUT/DELETE /api/admin/users` | COVERED-NEW | ফেজ M — `modules/auth/auth.js` (৩৮/৩৮) + রুট (admin-only; লাইভে প্রমাণিত — তালিকা + তৈরি + non-admin ৪০৩) | **P0** |
 | 124 | `GET /api/admin/ssot-status` | GAP | SSOT স্ট্যাটাস এন্ডপয়েন্ট নেই (SSOT ফাইল লজিক আছে, স্ট্যাটাস চেক নেই) | P2 |
 | 125 | `GET /api/admin/agents-status` | WIRED-COPIED (Phase O) | `modules/agents.js` — `loadAgents()` + `lib/admin-routes.js` — GET `/api/admin/agents` (তালিকা শুধু); পুরনো `STATS.agentUsage` lastUsed যোগ করত — usage স্ট্যাট নেই Phase O: `GET /api/admin/agents-status (admin)` ওয়্যার — টেস্ট ৪৬/৪৬, লাইভে প্রমাণিত। | — |
 | 126 | `GET /api/admin/mcp-connections` | WIRED-COPIED (Phase O) | `external-mcp.js` — `getStatus()` + `mcp-client.js` — `MCPClientManager` আছে; রুট নেই, active-connections গণনা নেই Phase O: `GET /api/admin/mcp-connections (admin)` ওয়্যার — টেস্ট ৪৬/৪৬, লাইভে প্রমাণিত। | — |
@@ -193,60 +197,41 @@
 | 131 | `GET /api/memory` | WIRED-COPIED (Phase O) | `modules/project-memory.js` — `createProjectMemory()` + `modules/sessions.js` — `SessionStore` archive আছে; পার-সেশন/গ্লোবাল মেমরি ফেরত দেওয়ার একক এন্ডপয়েন্ট নেই Phase O: `GET /api/memory` ওয়্যার (readState only; recent/search not wired (migration)) — টেস্ট ৪৬/৪৬, লাইভে প্রমাণিত। | — |
 | 132 | `POST /api/connect` | GAP | একত্রিত handshake/read_file/write_file এন্ডপয়েন্ট নেই; টুকরো আছে (tool-dispatcher ডিসপ্যাচারে read/write_file টুল) কিন্তু হ্যান্ডলার নেই — আর পুরনো হ্যান্ডলার অথ ছাড়া ফাইল অ্যাক্সেস দিত, তাই আবার বানালে আগে অথ ডিজাইন লাগবে (অথ ছাড়া ফেরালে P0) | P1 |
 
-## GAP LIST — প্রায়োরিটি ক্রমে (মোট ৪৪টি)
+## GAP LIST — প্রায়োরিটি ক্রমে (মোট ২৪টি)
 
-### P0 — আগে বানাতে হবে (৫টি)
+### P0 — আগে বানাতে হবে (০টি)
 
-1. **Tool Execution Loop (#২৩)** — thin api.js-এ টুল-কলিং লুপ বানাতে হবে: `chat()` থেকে `tool_calls` নিয়ে tool-dispatcher ডিসপ্যাচার দিয়ে চালানো, ফলাফল আবার মডেলে পাঠানো (স্ট্রিমিংসহ)।
-2. **`/api/auth/verify` (#১২০)** — api_key → সেশন ইস্যু + `checkUserLimits` বানাতে হবে (users টেবিলসহ)।
-3. **`/api/auth/session` (#১২১)** — সেশন-টোকেন যাচাই বানাতে হবে।
-4. **`/api/auth/logout` (#১২২)** — টোকেন বাতিল বানাতে হবে।
-5. **`/api/admin/users` CRUD (#১২৩)** — users তৈরি/পড়া/বদলানো/মোছা বানাতে হবে।
+সব শেষ — #২৩ Tool Execution Loop (ফেজ L), #১২০/#১২১/#১২২/#১২৩ auth (ফেজ M)। মূল টেবিলের stale row ফেজ S-তে ঠিক করা হয়েছে।
 
-### P1 — এরপর (২০টি)
+### P1 — এরপর (৫টি)
 
-6. **Runtime Config (#৮)** — `RUNTIME_CONFIG` + settings টেবিলে পারসিস্ট + `/api/config` মিউটেশন বানাতে হবে।
-7. **Fallback: সব মিলে যাওয়া প্রোভাইডার (#১৪)** — `resolveAllProviders()` বানাতে হবে।
-8. **Fallback: পরের প্রোভাইডার (#১৫)** — `findNextProvider()` বানাতে হবে।
-9. **Provider health + rate-limit (#২১)** — health ledger (unknown/up/down), TTL/cooldown, ৪২৯ স্টেট বানাতে হবে।
-10. **Usage tracking (#২২)** — stats টেবিল (`provider_stats`/`model_stats`/`agent_stats`/`tool_stats`/`request_log`/`session_log`) + ট্র্যাক ফাংশন বানাতে হবে।
-11. **SSOT Auto-Inject (#২৯)** — প্রম্পটে SSOT ঢোকানো বানাতে হবে।
-12. **Per-agent memory (#৩২)** — পার-এজেন্ট পার-সেশন মেমরি স্টোর বানাতে হবে।
-13. **Client list persistence (#৩৩)** — `clients.json` পারসিস্ট + heartbeat বানাতে হবে।
-14. **`injectContext()` ৩-স্তর লোডার (#৩৪)** — SSOT + সিলেবাস + এজেন্ট-মেমরি জোড়া দেওয়ার কম্পোজার বানাতে হবে।
-15. **Web search (#৪৬)** — আসল HTTP সার্চ বাস্তবায়ন বানাতে হবে (web delegate-এর পেছনে)।
-16. **WebSocket (#৭১)** — upgrade + মেসেজ হ্যান্ডলিং বানাতে হবে।
-17. **`GET /api/rate-limit` (#৭৭)** — rate-limit স্টেট এন্ডপয়েন্ট বানাতে হবে।
-18. **`POST /api/rate-limit/reset` (#৭৮)** — রিসেট এন্ডপয়েন্ট বানাতে হবে।
-19. **`GET /api/admin/tools` (#৯২)** — `tool_stats` টেবিল/কোয়েরি বানাতে হবে।
-20. **`POST /api/admin/tools` (#৯৩)** — টুল on/off স্টোর বানাতে হবে।
-21. **`GET /api/admin/stats` (#৯৫)** — একত্রিত স্ট্যাট অ্যাগ্রিগেশন বানাতে হবে।
-22. **`POST /api/mcp-remote/add` (#১১৬)** — রিমোট MCP সার্ভার যোগ করার মিউটেশন বানাতে হবে।
-23. **`POST /api/mcp-remote/remove` (#১১৭)** — রিমোট MCP সার্ভার সরানোর মিউটেশন বানাতে হবে।
-24. **`GET /api/admin/rate-limits` (#১২৭)** — অ্যাডমিন রেট-লিমিট ভিউ বানাতে হবে।
-25. **`POST /api/connect` (#১৩২)** — handshake/read_file/write_file এন্ডপয়েন্ট বানাতে হবে — তবে আগে অথ ডিজাইন লাগবে (পুরনো হ্যান্ডলার অথ ছাড়া ফাইল অ্যাক্সেস দিত)।
+1. **Runtime Config (#৮)** — `RUNTIME_CONFIG` + settings টেবিলে পারসিস্ট + `/api/config` মিউটেশন বানাতে হবে।
+2. **WebSocket (#৭১)** — upgrade + মেসেজ হ্যান্ডলিং বানাতে হবে।
+3. **`POST /api/mcp-remote/add` (#১১৬)** — রিমোট MCP সার্ভার যোগ করার মিউটেশন বানাতে হবে।
+4. **`POST /api/mcp-remote/remove` (#১১৭)** — রিমোট MCP সার্ভার সরানোর মিউটেশন বানাতে হবে।
+5. **`POST /api/connect` (#১৩২)** — handshake/read_file/write_file এন্ডপয়েন্ট বানাতে হবে — তবে আগে অথ ডিজাইন লাগবে (পুরনো হ্যান্ডলার অথ ছাড়া ফাইল অ্যাক্সেস দিত)।
 
 ### P2 — পরে (১৯টি)
 
-26. **Cache (#৭)** — ক্রস-সেশন ইউজার ক্যাশ বানাতে হবে।
-27. **Auto-Setup (#১০)** — `.missionbarisal/` + এডিটর কনফিগ (`version.json`/`mcp-config.json`/`vscode.json`/`jetbrains.json`/`editor-config.json`) তৈরি বানাতে হবে।
-28. **Provider admin (#২০)** — save/test/sync/delete/validate বানাতে হবে।
-29. **Agent-call parsing (#৩৯)** — `parseAgentCalls()`/`executeAgentCall()` বানাতে হবে।
-30. **Git Runtime Download (#৪৫)** — `downloadFromGit()` বানাতে হবে।
-31. **Emoji Strip (#৪৮)** — `stripEmoji()` বানাতে হবে।
-32. **Locks (#৬০)** — লক-লগ (`writeLockLog`/`readLockLogs`/`getLockStats`) বানাতে হবে।
-33. **R2T (#৬১)** — R2T ভার্চুয়াল-মডেল পথ বানাতে হবে (env-gated ছিল — না-ও লাগতে পারে)।
-34. **CORS + origin allowlist (#৬২)** — CORS হেডার + origin allowlist বানাতে হবে।
-35. **TransportAdapter (#৬৮)** — uds/tcp/ws/sse/http একত্রিত অ্যাডাপ্টার বানাতে হবে।
-36. **Pusher/SSE push (#৭২)** — `triggerPusherEvent`/`pushLog`/`pushAgentStatus`/`pushOutput`/`pushDone` বানাতে হবে।
-37. **`GET /api/transports` (#৭৯)** — ট্রান্সপোর্ট তালিকার এন্ডপয়েন্ট বানাতে হবে।
-38. **`GET /api/pusher-config` (#৮৮)** — Pusher কনফিগ এন্ডপয়েন্ট বানাতে হবে (Pusher নিজে ফেরাতে হলে)।
-39. **`GET /api/admin/session-log` (#৯৪)** — সেশন-লগ রিডার বানাতে হবে।
-40. **`GET /api/locks` (#৯৬)** — লক তালিকার এন্ডপয়েন্ট বানাতে হবে।
-41. **`GET /api/sessions/search` (#১০৪)** — সেশন সার্চ বানাতে হবে।
-42. **`GET /api/config/origin` (#১১১)** — origin-কনফিগ এন্ডপয়েন্ট বানাতে হবে।
-43. **`GET /api/config/mcp` (#১১২)** — MCP কানেকশন-কনফিগ এন্ডপয়েন্ট বানাতে হবে।
-44. **`GET /api/admin/ssot-status` (#১২৪)** — SSOT স্ট্যাটাস এন্ডপয়েন্ট বানাতে হবে।
+6. **Cache (#৭)** — ক্রস-সেশন ইউজার ক্যাশ বানাতে হবে।
+7. **Auto-Setup (#১০)** — `.missionbarisal/` + এডিটর কনফিগ (`version.json`/`mcp-config.json`/`vscode.json`/`jetbrains.json`/`editor-config.json`) তৈরি বানাতে হবে।
+8. **Provider admin (#২০)** — save/test/sync/delete/validate বানাতে হবে।
+9. **Agent-call parsing (#৩৯)** — `parseAgentCalls()`/`executeAgentCall()` বানাতে হবে।
+10. **Git Runtime Download (#৪৫)** — `downloadFromGit()` বানাতে হবে।
+11. **Emoji Strip (#৪৮)** — `stripEmoji()` বানাতে হবে।
+12. **Locks (#৬০)** — লক-লগ (`writeLockLog`/`readLockLogs`/`getLockStats`) বানাতে হবে।
+13. **R2T (#৬১)** — R2T ভার্চুয়াল-মডেল পথ বানাতে হবে (env-gated ছিল — না-ও লাগতে পারে)।
+14. **CORS + origin allowlist (#৬২)** — CORS হেডার + origin allowlist বানাতে হবে।
+15. **TransportAdapter (#৬৮)** — uds/tcp/ws/sse/http একত্রিত অ্যাডাপ্টার বানাতে হবে।
+16. **Pusher/SSE push (#৭২)** — `triggerPusherEvent`/`pushLog`/`pushAgentStatus`/`pushOutput`/`pushDone` বানাতে হবে।
+17. **`GET /api/transports` (#৭৯)** — ট্রান্সপোর্ট তালিকার এন্ডপয়েন্ট বানাতে হবে।
+18. **`GET /api/pusher-config` (#৮৮)** — Pusher কনফিগ এন্ডপয়েন্ট বানাতে হবে (Pusher নিজে ফেরাতে হলে)।
+19. **`GET /api/admin/session-log` (#৯৪)** — সেশন-লগ রিডার বানাতে হবে।
+20. **`GET /api/locks` (#৯৬)** — লক তালিকার এন্ডপয়েন্ট বানাতে হবে।
+21. **`GET /api/sessions/search` (#১০৪)** — সেশন সার্চ বানাতে হবে।
+22. **`GET /api/config/origin` (#১১১)** — origin-কনফিগ এন্ডপয়েন্ট বানাতে হবে।
+23. **`GET /api/config/mcp` (#১১২)** — MCP কানেকশন-কনফিগ এন্ডপয়েন্ট বানাতে হবে।
+24. **`GET /api/admin/ssot-status` (#১২৪)** — SSOT স্ট্যাটাস এন্ডপয়েন্ট বানাতে হবে।
 
 ## সারাংশ — গণনা
 
@@ -254,13 +239,15 @@
 
 | স্ট্যাটাস | সংখ্যা |
 |---|---|
-| COVERED-NEW (নিজের মডিউল + ওয়্যার করা) | ১১ |
+| COVERED-NEW (নিজের মডিউল + ওয়্যার করা) | ২৬ |
 | WIRED-COPIED (কপি করা ফাইল + ওয়্যার করা) | ৩৭ |
 | PRESENT-NOT-WIRED (কোড আছে, ওয়্যার হয়নি) | ২৭ |
 | PARTIAL (আংশিক) | ১৮ |
-| GAP (কোথাও নেই) | ৩৯ (P0: ৫, P1: ১৫, P2: ১৯) |
+| GAP (কোথাও নেই) | ২৪ (P0: ০, P1: ৫, P2: ১৯) |
 
 ## মূল কথা — ৫ লাইনে
+
+**ফেজ S পর্যন্ত (২০২৬-১২-০৩) সংশোধন:** নিচের ২ আর ৩ নম্বর এখন আর সত্যি নয় — টুল লুপ ফেজ L-তে আর অথ ফেজ M-তে বানানো হয়েছে (P0 এখন ০)। এই ৫ লাইন বেসলাইন (২০২৬-১২-০২) অবস্থার রেকর্ড হিসেবে রাখা হলো। তবে ৩ নম্বরের সতর্কতা (পোর্ট ইন্টারনেটে খোলা যাবে না) এখনো বহাল — অথ থাকলেও anonymous `/v1` অ্যাক্সেস আর unauthenticated টুল এখনো আছে।
 
 1. **লাইভ পথ কাজ করে, কিন্তু ছোট:** চ্যাট + মিশন (আংশিক), হেলথ, বুট/সিড, মাস্কিং-পার্স, Gemini নন-স্ট্রিমিং — এইটুকুই আসলে ওয়্যার করা। বাকি প্রায় সব ফিচার কোড হিসেবে আছে, রুট/কল হিসেবে নেই।
 2. **সবচেয়ে বড় গ্যাপ টুল-কলিং (P0):** thin api.js-এ শূন্য টুল এক্সিকিউশন — ডিসপ্যাচার, স্যানিটাইজার, ক্যাটালগ সব আছে, কিন্তু কেউ ডাকে না। টুল ছাড়া এজেন্ট শুধু কথা বলতে পারে, কাজ করতে পারে না।

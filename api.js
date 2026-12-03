@@ -106,6 +106,11 @@ const { interpret: interpretWebInput, WEB_CHANNEL, WebSurfaceError } = require("
 // Phase Q: usage tracking (P1 gap #22) + tool on/off store (#93) + admin
 // observability (#92/#95/#127).
 const { createUsageTracker } = require("./modules/usage-tracking/usage-tracking");
+// Phase R: the context pack (the tray) — the 3-layer context loader
+// (SSOT + syllabus + agent memory) + client list persistence (#29/#32/#33/#34).
+const { createContextPack } = require("./modules/context-pack/context-pack");
+// Phase S: real web search (P1 gap #46) — DuckDuckGo HTML, no API key.
+const { createWebSearch } = require("./modules/web-search/web-search");
 const { compactSystemInfo } = require("./lib/system-info");
 const { getIdentity } = require("./modules/system-identity");
 const { getDomainConfig, detectDomain } = require("./lib/domain-config");
@@ -176,6 +181,8 @@ const state = {
   mcp: null,           // MCP client manager (GET /api/mcp-clients)
   workingDir: null,    // working-dir manager (GET /api/syllabus, /api/ssot, /api/memory)
   projectMemory: null, // project memory (GET /api/memory)
+  contextPack: null, // context pack (Phase R: SSOT + syllabus + agent memory + clients)
+  webSearch: null,   // web search adapter (Phase S: gap #46, DuckDuckGo HTML)
   identity: null,      // loaded identity.json (GET /identity; null = missing)
   startedAt: "",
 };
@@ -372,6 +379,70 @@ function loadAgentPrompt(agentId) {
     ". Domain: " + p.domain + ". Answer from evidence; say when unsure.";
 }
 
+// Phase R: resolve the context for a chat/mission call — which project's
+// SSOT/syllabus/agent memory to load. The client passes `project` (a slug)
+// in the body, or set a working dir earlier (POST /api/set-working-dir,
+// which stores it on the user's session). No project: null (the system
+// prompt is just the persona, as before).
+async function resolveContextCtx(body, user) {
+  if (!state.contextPack) return null;
+  const userId = user && user.id ? user.id : "";
+  let projectDir = null;
+  let sessionId = "";
+  let slug = "";
+  if (body && typeof body.project === "string" && body.project) {
+    slug = body.project;
+    projectDir = await resolveProjectDir(slug);
+  }
+  if (!projectDir && userId && state.sessions) {
+    // The user's most recent session with a working dir.
+    const mine = state.sessions.readSessions()
+      .filter((s) => s.client_id === userId && s.metadata && typeof s.metadata.working_dir === "string" && s.metadata.working_dir)
+      .sort((a, b) => String(b.created_at || "") > String(a.created_at || "") ? 1 : -1);
+    if (mine.length) {
+      projectDir = mine[0].metadata.working_dir;
+      sessionId = mine[0].id || "";
+      slug = slug || path.basename(projectDir);
+    }
+  }
+  if (!projectDir) return null;
+  if (!sessionId) sessionId = (userId || "anonymous") + ":" + (slug || "default");
+  return { projectDir, sessionId, slug };
+}
+
+// Phase R: the system prompt for a provider call — the persona, plus the
+// context pack (SSOT + syllabus + agent memory) when a project is set.
+// opts.systemPrompt === null still means "the caller built the messages".
+function buildSystemPrompt(agentId, opts) {
+  if (opts && opts.systemPrompt !== undefined) return opts.systemPrompt;
+  const persona = loadAgentPrompt(agentId);
+  if (!opts || !opts.context || !opts.context.projectDir || !state.contextPack) return persona;
+  const pack = state.contextPack.injectContext({
+    agentId,
+    projectDir: opts.context.projectDir,
+    sessionId: opts.context.sessionId || "",
+  });
+  if (!pack.text) return persona;
+  return persona + "\n\n" + pack.text;
+}
+
+// Phase R: save what an agent said in this session, so the next call in
+// the same session can load it (layer 3 of the context pack). Never breaks
+// the call (a DB error is logged, not thrown).
+function saveAgentTurn(agentId, contextCtx, input, answer) {
+  if (!state.contextPack || !contextCtx || !contextCtx.projectDir || !contextCtx.sessionId) return;
+  if (typeof agentId !== "string" || !agentId) return;
+  try {
+    state.contextPack.saveAgentMemory(agentId, contextCtx.sessionId, {
+      input,
+      answer,
+      projectDir: contextCtx.projectDir,
+    });
+  } catch (e) {
+    console.warn("[CONTEXT] save agent memory failed: " + (e && e.message ? e.message : String(e)));
+  }
+}
+
 function resolveAgentModel(agentId) {
   const persona = state.personas[agentId];
   if (!persona) return { ok: false, reason: "unknown-agent", agentId };
@@ -401,9 +472,8 @@ async function callProviderOnce(agentId, resolved, candidate, messages, tools, o
   // opts.systemPrompt === null means "the caller built the messages
   // (system prompt included)" — do not prepend the agent persona
   // (Phase P: the web interpreter builds its own system prompt).
-  const systemPrompt = opts && opts.systemPrompt !== undefined
-    ? opts.systemPrompt
-    : loadAgentPrompt(agentId);
+  // Phase R: otherwise the persona + the context pack (when a project is set).
+  const systemPrompt = buildSystemPrompt(agentId, opts);
   const outMessages = systemPrompt === null
     ? messages
     : [{ role: "system", content: systemPrompt }, ...messages];
@@ -512,10 +582,9 @@ async function callModel(agentId, messages, counter, tools, opts) {
 async function callProviderStreamOnce(agentId, resolved, candidate, messages, tools, onToken, opts) {
   const config = configForId(candidate.provider);
   // Same systemPrompt rule as callProviderOnce (Phase P): null means the
-  // caller built the messages (web interpreter); otherwise the persona.
-  const systemPrompt = opts && opts.systemPrompt !== undefined
-    ? opts.systemPrompt
-    : loadAgentPrompt(agentId);
+  // caller built the messages (web interpreter); otherwise the persona
+  // + the context pack (Phase R, when a project is set).
+  const systemPrompt = buildSystemPrompt(agentId, opts);
   const outMessages = systemPrompt === null
     ? messages
     : [{ role: "system", content: systemPrompt }, ...messages];
@@ -671,7 +740,7 @@ function lastUserInput(messages) {
 // (handleChat) and the SSE path (handleChatStream) use it, so the routing
 // and the loop are written once. makeChat(agentId, counter) returns the
 // loop's chat function: async (msgs, tools) => {ok, content, tool_calls, error}.
-async function runChatLoop(body, makeChat, usageCtx) {
+async function runChatLoop(body, makeChat, usageCtx, contextCtx) {
   const messages = Array.isArray(body.messages) ? body.messages : null;
   if (!messages) return { ok: false, status: 400, error: "messages must be an array" };
   const input = lastUserInput(messages);
@@ -740,16 +809,16 @@ async function runChatLoop(body, makeChat, usageCtx) {
   };
 }
 
-async function handleChat(body, usageCtx) {
+async function handleChat(body, usageCtx, contextCtx) {
   const out = await runChatLoop(body, (agentId, counter) => async (msgs, tools) => {
-    const r = await callModel(agentId, msgs, counter, tools, { usage: usageCtx });
+    const r = await callModel(agentId, msgs, counter, tools, { usage: usageCtx, context: contextCtx });
     return {
       ok: r.ok,
       content: r.answer || "",
       tool_calls: r.tool_calls || null,
       error: r.reason,
     };
-  }, usageCtx);
+  }, usageCtx, contextCtx);
   if (!out.ok) {
     return { status: out.status, body: { error: out.error, agentId: out.agentId, callsUsed: out.callsUsed } };
   }
@@ -758,6 +827,11 @@ async function handleChat(body, usageCtx) {
   // and the model field is the alias, never the real name (gap: L4 — the
   // non-loop path returned called.model, which is the real name).
   const answer = sanitizeAnswer(out.answer);
+  // Phase R: save what the agent said, so the next call in this session
+  // can load it (layer 3 of the context pack). The SAVED answer is the
+  // stripped one — the raw answer (with the real model name) must never
+  // be stored, or the next call would send it back to the provider.
+  saveAgentTurn(out.agentId, contextCtx, input, answer);
   const verification = verifySingle(answer, input, realModelNames());
   return {
     status: 200,
@@ -781,7 +855,7 @@ async function handleChat(body, usageCtx) {
 // reported at the end — streaming cannot wait for it, but the client is
 // told whether the answer passed. A provider failure ends the stream with
 // an error event (no [DONE]).
-async function handleChatStream(body, res, usageCtx) {
+async function handleChatStream(body, res, usageCtx, contextCtx) {
   res.writeHead(200, {
     "content-type": "text/event-stream",
     "cache-control": "no-cache",
@@ -804,7 +878,7 @@ async function handleChatStream(body, res, usageCtx) {
   const out = await runChatLoop(body, (agentId, counter) => {
     alias = agentAlias(agentId);
     return async (msgs, tools) => {
-      const r = await callModelStream(agentId, msgs, counter, tools, writeChunk, { usage: usageCtx });
+      const r = await callModelStream(agentId, msgs, counter, tools, writeChunk, { usage: usageCtx, context: contextCtx });
       return {
         ok: r.ok,
         content: r.answer || "",
@@ -812,7 +886,7 @@ async function handleChatStream(body, res, usageCtx) {
         error: r.reason,
       };
     };
-  }, usageCtx).catch((e) => {
+  }, usageCtx, contextCtx).catch((e) => {
     // A throw mid-stream must still end the response (never hang the
     // client on an open SSE connection).
     return { ok: false, error: "provider-failed", _thrown: e };
@@ -824,6 +898,9 @@ async function handleChatStream(body, res, usageCtx) {
   }
   const input = lastUserInput(body.messages);
   const answer = sanitizeAnswer(out.answer);
+  // Phase R: save what the agent said, so the next call in this session
+  // can load it (layer 3 of the context pack).
+  saveAgentTurn(out.agentId, contextCtx, input, answer);
   const verification = verifySingle(answer, input, realModelNames());
   // The verification is a named event (not part of the OpenAI chunk
   // shape) — a client that does not understand it ignores it.
@@ -841,12 +918,12 @@ async function handleChatStream(body, res, usageCtx) {
 // interpreter's messages (its system prompt is already built in, so no
 // persona is prepended — opts.systemPrompt === null). Throws the
 // provider's fixed reason on failure, so the route can map it to a 503.
-async function webChatReply({ messages }, usageCtx) {
+async function webChatReply({ messages }, usageCtx, contextCtx) {
   const input = lastUserInput(messages);
   const route = routeSingle(input || "", state.pool, {});
   if (!route.ok) throw new Error(route.reason);
   const counter = { callsUsed: 0, maxCalls: 6 };
-  const r = await callModel(route.agentId, messages, counter, undefined, { systemPrompt: null, usage: usageCtx });
+  const r = await callModel(route.agentId, messages, counter, undefined, { systemPrompt: null, usage: usageCtx, context: contextCtx });
   if (!r.ok) throw new Error(r.reason);
   return { reply: sanitizeAnswer(r.answer) };
 }
@@ -855,7 +932,7 @@ async function webChatReply({ messages }, usageCtx) {
 // of token strings, fed by callModelStream. A queue + poll bridges the
 // callback (onToken) and the async iterator; the interpreter frames the
 // tokens (frameStream) and the route writes them as SSE.
-async function* streamWebTokens({ messages }, usageCtx) {
+async function* streamWebTokens({ messages }, usageCtx, contextCtx) {
   const input = lastUserInput(messages);
   const route = routeSingle(input || "", state.pool, {});
   if (!route.ok) throw new Error(route.reason);
@@ -868,7 +945,7 @@ async function* streamWebTokens({ messages }, usageCtx) {
       const r = await callModelStream(
         route.agentId, messages, counter, undefined,
         (token) => { queue.push(token); },
-        { systemPrompt: null, usage: usageCtx },
+        { systemPrompt: null, usage: usageCtx, context: contextCtx },
       );
       if (!r.ok) failure = new Error(r.reason);
     } catch (e) { failure = e; }
@@ -883,7 +960,7 @@ async function* streamWebTokens({ messages }, usageCtx) {
   if (failure) throw failure;
 }
 
-async function handleMission(body, usageCtx) {
+async function handleMission(body, usageCtx, contextCtx) {
   const input = typeof body.input === "string" ? body.input : lastUserInput(body.messages);
   if (!input || !input.trim()) return { status: 400, body: { error: "no mission input" } };
   const selection = selectMissionAgents(input, state.pool, { budget: body.budget });
@@ -898,12 +975,14 @@ async function handleMission(body, usageCtx) {
   const phase1 = [];
   const realNames = realModelNames();
   for (const agentId of selection.agents) {
-    const called = await callModel(agentId, [{ role: "user", content: text }], counter, undefined, { usage: usageCtx });
+    const called = await callModel(agentId, [{ role: "user", content: text }], counter, undefined, { usage: usageCtx, context: contextCtx });
     if (!called.ok) {
       return { status: 503, body: { error: called.reason, agentId, agents: selection.agents, callsUsed: counter.callsUsed } };
     }
     // Strip real model names before the answer is kept or returned (M5).
     const answer = sanitizeAnswer(called.answer);
+    // Phase R: each agent remembers what it said (layer 3).
+    saveAgentTurn(agentId, contextCtx, text, answer);
     phase1.push({ agentId, answer, codeIssues: verifyCodeClaims(answer, realNames) });
   }
 
@@ -918,7 +997,7 @@ async function handleMission(body, usageCtx) {
       const called = await callModel(agentId, [
         { role: "user", content: text },
         { role: "user", content: "Other agents said:\n" + context + "\nDebate: agree, disagree with evidence, or correct." },
-      ], counter, undefined, { usage: usageCtx });
+      ], counter, undefined, { usage: usageCtx, context: contextCtx });
       if (!called.ok) { failed = called.reason; break; }
     }
     if (failed) { phase2.stopped = failed; break; }
@@ -932,7 +1011,7 @@ async function handleMission(body, usageCtx) {
         const called = await callModel(agentId, [
           { role: "user", content: text },
           { role: "user", content: "Challenge the claims so far with evidence. Context:\n" + context },
-        ], counter, undefined, { usage: usageCtx });
+        ], counter, undefined, { usage: usageCtx, context: contextCtx });
         if (!called.ok) { failed = called.reason; break; }
       }
       if (failed) { phase2.stopped = failed; break; }
@@ -945,7 +1024,7 @@ async function handleMission(body, usageCtx) {
   const combined = await callModel(combinerId, [
     { role: "user", content: text },
     { role: "user", content: "Combine these verified answers into one final answer. Keep file/path/line references and test evidence; drop unsupported claims.\n" + context },
-  ], counter, undefined, { usage: usageCtx });
+  ], counter, undefined, { usage: usageCtx, context: contextCtx });
   if (!combined.ok) {
     return { status: 503, body: { error: combined.reason, agentId: combinerId, agents: selection.agents, callsUsed: counter.callsUsed } };
   }
@@ -1277,13 +1356,17 @@ function createServer() {
         // Phase Q: usage context (route + user) for the request log.
         const usageCtx = { route: "chat", userId: user ? user.id : "" };
         if (state.usage) state.usage.recordSessionTouch(usageCtx.userId, "chat");
+        // Phase R: the context pack (which project's SSOT/syllabus/memory)
+        // + the client heartbeat (the client list survives a restart).
+        const contextCtx = await resolveContextCtx(body, user);
+        if (state.contextPack) state.contextPack.updateClientHeartbeat(usageCtx.userId, user ? user.name : "");
         // Phase P: stream:true gets an SSE stream (handleChatStream writes
         // it and ends the response); anything else gets the JSON reply.
         if (body && body.stream === true) {
-          await handleChatStream(body, res, usageCtx);
+          await handleChatStream(body, res, usageCtx, contextCtx);
           return;
         }
-        const out = await handleChat(body || {}, usageCtx);
+        const out = await handleChat(body || {}, usageCtx, contextCtx);
         sendJson(res, out.status, out.body);
         return;
       }
@@ -1295,7 +1378,9 @@ function createServer() {
         if (body === null) return;
         const usageCtx = { route: "mission", userId: user ? user.id : "" };
         if (state.usage) state.usage.recordSessionTouch(usageCtx.userId, "mission");
-        const out = await handleMission(body || {}, usageCtx);
+        const contextCtx = await resolveContextCtx(body, user);
+        if (state.contextPack) state.contextPack.updateClientHeartbeat(usageCtx.userId, user ? user.name : "");
+        const out = await handleMission(body || {}, usageCtx, contextCtx);
         sendJson(res, out.status, out.body);
         return;
       }
@@ -1434,7 +1519,15 @@ function createServer() {
         return;
       }
       if (req.method === "GET" && url.pathname === "/api/clients") {
+        // Phase R: the client list is the persisted clients (clients.json,
+        // updated by every authenticated request's heartbeat) merged with
+        // the live sessions — so a client survives a restart.
         const byClient = new Map();
+        if (state.contextPack) {
+          for (const c of state.contextPack.readClients()) {
+            byClient.set(c.id, { client_id: c.id, editor: c.name || "unknown", last_seen: c.last_seen_at ? new Date(c.last_seen_at).toISOString() : "", sessions: Number.isInteger(c.sessions) ? c.sessions : 0 });
+          }
+        }
         for (const s of state.sessions.readSessions()) {
           const key = s.client_id || "anonymous";
           const prev = byClient.get(key);
@@ -1628,9 +1721,14 @@ function createServer() {
           return;
         }
         // The web interpreter classifies the input and routes it to a
-        // delegate (chat / project_create / stream). Web search has no
-        // adapter (gap #46), so runWebSearch reports "no web search
-        // adapter" instead of failing — the reply still arrives.
+        // delegate (chat / project_create / stream). Phase S: web search
+        // has a real adapter (gap #46, DuckDuckGo HTML) — a search
+        // failure throws inside runWebSearch, which records it as
+        // searchError, and the chat reply still arrives.
+        // Phase R: the context pack (which project's SSOT/syllabus/memory)
+        // + the client heartbeat.
+        const contextCtx = await resolveContextCtx(body, user);
+        if (state.contextPack) state.contextPack.updateClientHeartbeat(user ? user.id : "", user ? user.name : "");
         let out;
         try {
           out = await interpretWebInput({
@@ -1642,9 +1740,16 @@ function createServer() {
             stream: body.stream === true,
             delegates: {
               createProject: (spec) => state.workingDir.createProject(spec),
+              webSearch: async (query) => {
+                if (!state.webSearch) throw new Error("no web search adapter");
+                const searched = await state.webSearch.search(query);
+                if (searched.searchError) throw new Error(searched.searchError);
+                return searched.results;
+              },
               // Phase Q: the delegates get the usage context (route + user).
-              chat: (args) => webChatReply(args, { route: "input", userId: user ? user.id : "" }),
-              streamChat: (args) => streamWebTokens(args, { route: "input", userId: user ? user.id : "" }),
+              // Phase R: and the context pack (which project's SSOT/syllabus/memory).
+              chat: (args) => webChatReply(args, { route: "input", userId: user ? user.id : "" }, contextCtx),
+              streamChat: (args) => streamWebTokens(args, { route: "input", userId: user ? user.id : "" }, contextCtx),
             },
           });
         } catch (e) {
@@ -1748,7 +1853,12 @@ async function main() {
     setDatabase(state.db);
     // Phase Q: usage tables (stats + request/session log + tool overrides).
     state.usage = createUsageTracker(state.db);
-    return "models.db ready + usage tables ready";
+    // Phase R: the context pack (SSOT + syllabus + agent memory + clients).
+    state.contextPack = createContextPack({ db: state.db, dataDir: paths.dataDir });
+    // Phase S: the web search adapter (DuckDuckGo HTML; WEB_SEARCH_URL
+    // overrides the endpoint, e.g. in tests — unset means DuckDuckGo).
+    state.webSearch = createWebSearch({ baseUrl: process.env.WEB_SEARCH_URL || undefined });
+    return "models.db ready + usage tables ready + context pack ready + web search ready";
   });
 
   bootStep("seed", () => {

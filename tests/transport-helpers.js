@@ -322,7 +322,7 @@ function decodeServerFrame(buffer) {
   };
 }
 
-function wsMcp(origin, tool, args) {
+function wsMcp(origin, tool, args, extraHeaders) {
   return new Promise((resolve) => {
     const key = crypto.randomBytes(16).toString("base64");
     const socket = net.createConnection({ host: "localhost", port: PORTS.api });
@@ -337,6 +337,11 @@ function wsMcp(origin, tool, args) {
     };
     const timer = setTimeout(() => finish({ ok: false, error: "timeout" }), 10000);
     socket.on("connect", () => {
+      // Phase U: the gateway rejects unauthenticated upgrades, so a
+      // caller with a key passes it here (extraHeaders, e.g. x-api-key).
+      const extra = extraHeaders
+        ? Object.keys(extraHeaders).map((k) => k + ": " + extraHeaders[k] + "\r\n").join("")
+        : "";
       socket.write(
         "GET / HTTP/1.1\r\n" +
         "Host: localhost:" + PORTS.api + "\r\n" +
@@ -344,7 +349,7 @@ function wsMcp(origin, tool, args) {
         "Connection: Upgrade\r\n" +
         "Sec-WebSocket-Key: " + key + "\r\n" +
         "Sec-WebSocket-Version: 13\r\n" +
-        "Origin: " + origin + "\r\n\r\n",
+        "Origin: " + origin + "\r\n" + extra + "\r\n",
       );
     });
     socket.on("data", (chunk) => {

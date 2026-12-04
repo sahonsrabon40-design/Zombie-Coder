@@ -39,9 +39,10 @@
 | ফেজ S — ইচ্ছে করে করা হয়নি / বাকি | `/api/input` পথে context pack ইনজেক্ট এখনো হয় না (ফেজ R-র follow-up)। #৯৪ session-log রুট (P2), #১১৬/#১১৭ mcp-remote add/remove, #৮ config mutation, #৭১ WebSocket, #১৩২ connect। mission পথে MCP টুল on/off ফিল্টার এখনো বাকি (ফেজ Q-র follow-up)। আসল DuckDuckGo-র বিরুদ্ধে লাইভ সার্চ প্রমাণ বাকি (ক্যানড সার্ভার দিয়ে যাচাই হয়েছে; আসল endpoint-এ নেটওয়ার্ক/ব্লক আচরণ ভিন্ন হতে পারে — UNVERIFIED)। | পরের ধাপে |
 | ফেজ T — Admin Mutations (#৮/#১১৬/#১১৭, ৩০/৩০ + ৩৩/৩৩ + ৫০/৫০ টেস্ট) | `modules/config.js` runtime-config স্টোর (`MUTABLE_RUNTIME_KEYS` allowlist, ৬টা int key; secret/key/পোর্ট ENV-only) + `POST /api/config` (admin-only, ২০০ `{ok, key, value, source: "db"}`; ৪০০ `ZC_CONFIG_INVALID`) + GET-এ `source: "runtime"`; `external-mcp/external-mcp.js` `validateRemoteUrl` (SSRF গার্ড, fail-closed) + `addRemoteServer`/`removeRemoteServer` (folder `servers.json`-এ atomic লেখা, ENV সোর্স read-only seed) + `POST /api/mcp-remote/add`/`/remove` (admin-only)। বাজেট/মেমরি cap/সার্চ cap আসলেই পড়া হয় (e2e-তে লাইভ প্রমাণ — বাজেট ১০০০-এ tail হারায়, মেমরি cap ২-এ শেষ ২ turn, সার্চ cap ১ → ১ ফলাফল)। `context-pack.js` additive (বাজেট প্যারামিটার + `opts.maxEntries`)। টেস্টে ধরা পড়া ভুল ৩টা ঠিক: `getStatus()`-এ tools undefined, IPv6 ব্র্যাকেট, literal IP-তে অকারণ DNS। | `modules/config/test-config.js` (৩০/৩০, in-memory DB); `external-mcp/test-external-mcp.js` (৩৩/৩৩, temp ফাইল + injected DNS + ক্যানড MCP সার্ভার); `tests/test-phase-t.js` (৫০/৫০, ক্যানড প্রোভাইডার + ক্যানড সার্চ + ক্যানড MCP দিয়ে end-to-end); মোট ১,৫৭৬ টেস্ট, ০ fail (test-app-root-check ৪/৪ সহ — ফেজ B-র ৫টা স্যুটের ১৩৫ assert প্রথমবার গোনা হয়েছে); লাইভ বুট ok (health, servedModels ৩, নতুন রুট ৪০১ without auth) |
 | ফেজ T — ইচ্ছে করে করা হয়নি / বাকি | #১৩২ `POST /api/connect` — আগে অথ ডিজাইন লাগবে (পুরনো হ্যান্ডলার অথ ছাড়া ফাইল অ্যাক্সেস দিত; অথ ছাড়া ফেরালে P0 হতো) — পরের ডিজাইন সিদ্ধান্ত। #৭১ WebSocket (P1)। `/api/input` পথে context pack ইনজেক্ট এখনো হয় না (ফেজ R-র follow-up)। #৯৪ session-log রুট (P2)। mission পথে MCP টুল on/off ফিল্টার এখনো বাকি (ফেজ Q-র follow-up)। আসল DuckDuckGo-র বিরুদ্ধে লাইভ সার্চ প্রমাণ বাকি (UNVERIFIED)। | পরের ধাপে |
+| ফেজ U — ইচ্ছে করে করা হয়নি / বাকি | #১৩২ `POST /api/connect` — অথ ডিজাইন তৈরি (`document/DESIGN-CONNECT-AUTH.md`), ভাইয়ার অনুমোদনের অপেক্ষায় — ডিজাইন ছাড়া কোড লেখা হয়নি। `/api/input` পথে context pack ইনজেক্ট এখনো হয় না (ফেজ R-র follow-up)। #৯৪ session-log রুট (P2)। mission পথে MCP টুল on/off ফিল্টার এখনো বাকি (ফেজ Q-র follow-up)। আসল DuckDuckGo-র বিরুদ্ধে লাইভ সার্চ প্রমাণ বাকি (UNVERIFIED)। WS over UDS আউট অফ স্কোপ। `tests/all-transports-check.js`-এর চেক ১২ (ws) অথ ছাড়া upgrade আশা করে — thin গেটওয়েতে এখন ৪০১ (UNVERIFIED: অডিটকে dedicated key দেওয়া হবে কি না)। | পরের ধাপে |
 | ধাপ ৩ — ইচ্ছে করে করা হয়নি | L6 `public/admin.html` (মৃত কোড, সার্ভ হয় না) — মুছিনি, কারণ এটা অ্যাডমিন প্যানেলের (#৯০/#৯১) HTML, পরে Phase M auth-এ আপডেট হবে; L2/L3 (admin-only রুট) — সীমানা ঠিক, ফিক্স লাগে না | ডক: `document/phase/STEP-3-LEAK-FIXES.md` |
 
-বাকি: PRESENT-NOT-WIRED ২৭টা (POST রুট #১০৮/#১১৮ + নন-রুট মডিউল #২/#৯/#১১/#২৪/#২৬/#৩০/#৩৬/#৪১/#৪২/#৪৩/#৫২/#৫৩/#৫৪/#৫৫/#৫৬/#৫৭/#৫৮/#৬৩/#৬৪/#৬৭/#৬৯/#৭০/#৭৩ + অ্যাডমিন প্যানেল #৯০/#৯১) + P1-এর ২টা (#৭১, #১৩২) + P2-এর ১৯টা — পরের ধাপে। ফেজ T-তে বানানো হয়েছে: #৮ (runtime config mutation — allowlist + settings পারসিস্ট + POST /api/config), #১১৬/#১১৭ (mcp-remote add/remove — SSRF গার্ড + servers.json পারসিস্ট) — COVERED-NEW ২৬ → ২৯; GAP ২৪ → ২১ (P0: ০, P1: ২, P2: ১৯)। ফেজ S-তে বানানো হয়েছে: #৪৬ (real web search — DuckDuckGo HTML, কোনো API key নেই) — COVERED-NEW ১৫ → ১৬; GAP ৩৫ → ৩৪। **আর একই সাথে পুরনো ভুল ঠিক করা হয়েছে: ফেজ L/M/N-তে বানানো ১০টা ফিচার (#১৪/#১৫/#২১/#৭৭/#৭৮ ফেজ N, #২৩ ফেজ L, #১২০/#১২১/#১২২/#১২৩ ফেজ M) মূল টেবিলে এতদিন GAP লেখা ছিল — অথচ প্রগ্রেস টেবিলে সেগুলো বানানো হিসেবে লেখা ছিল। তাই পুরনো GAP ৩৫ সংখ্যাটা stale ছিল (আসল GAP তখনই ২৫ ছিল, ৩৫ নয়)। ফেজ S-তে এই ১০টা row ঠিক করা হয়েছে — COVERED-NEW ১৬ → ২৬; GAP ৩৪ → ২৪ (P0: ০, P1: ৫, P2: ১৯)।** ফেজ R-তে বানানো হয়েছে: #২৯/#৩২/#৩৩/#৩৪ (context pack — SSOT auto-inject + per-agent memory + client persistence + ৩-স্তর loader) — COVERED-NEW ১১ → ১৫; GAP ৩৯ → ৩৫। ফেজ Q-তে বানানো হয়েছে: #২২/#৯২/#৯৩/#৯৫ (usage tracking + admin stats/tools) — COVERED-NEW ৭ → ১১; #১২৭ ফেজ N-এ ওয়্যার হয়েছিল, stale row ঠিক করা হয়েছে — WIRED-COPIED ৩৬ → ৩৭। (#৪৪ PARTIAL, #১০৫ COVERED-NEW (আংশিক) — ওরা PRESENT-NOT-WIRED নয়। #৮১–৮৩/#১২৯ ফেজ N-এ ওয়্যার হয়েছিল, কিন্তু মূল টেবিলে ভুল করে PRESENT-NOT-WIRED লেখা ছিল — এই ধাপে ঠিক করা হয়েছে।)
+বাকি: PRESENT-NOT-WIRED ২৭টা (POST রুট #১০৮/#১১৮ + নন-রুট মডিউল #২/#৯/#১১/#২৪/#২৬/#৩০/#৩৬/#৪১/#৪২/#৪৩/#৫২/#৫৩/#৫৪/#৫৫/#৫৬/#৫৭/#৫৮/#৬৩/#৬৪/#৬৭/#৬৯/#৭০/#৭৩ + অ্যাডমিন প্যানেল #৯০/#৯১) + P1-এর ১টা (#১৩২) + P2-এর ১৯টা — পরের ধাপে। ফেজ U-তে বানানো হয়েছে: #৭১ (WebSocket — upgrade + message handling — RFC 6455, অথ-ফার্স্ট, পার-কানেকশন working dir) — COVERED-NEW ২৯ → ৩০; GAP ২১ → ২০ (P0: ০, P1: ১, P2: ১৯)। ফেজ T-তে বানানো হয়েছে: #৮ (runtime config mutation — allowlist + settings পারসিস্ট + POST /api/config), #১১৬/#১১৭ (mcp-remote add/remove — SSRF গার্ড + servers.json পারসিস্ট) — COVERED-NEW ২৬ → ২৯; GAP ২৪ → ২১ (P0: ০, P1: ২, P2: ১৯)। ফেজ S-তে বানানো হয়েছে: #৪৬ (real web search — DuckDuckGo HTML, কোনো API key নেই) — COVERED-NEW ১৫ → ১৬; GAP ৩৫ → ৩৪। **আর একই সাথে পুরনো ভুল ঠিক করা হয়েছে: ফেজ L/M/N-তে বানানো ১০টা ফিচার (#১৪/#১৫/#২১/#৭৭/#৭৮ ফেজ N, #২৩ ফেজ L, #১২০/#১২১/#১২২/#১২৩ ফেজ M) মূল টেবিলে এতদিন GAP লেখা ছিল — অথচ প্রগ্রেস টেবিলে সেগুলো বানানো হিসেবে লেখা ছিল। তাই পুরনো GAP ৩৫ সংখ্যাটা stale ছিল (আসল GAP তখনই ২৫ ছিল, ৩৫ নয়)। ফেজ S-তে এই ১০টা row ঠিক করা হয়েছে — COVERED-NEW ১৬ → ২৬; GAP ৩৪ → ২৪ (P0: ০, P1: ৫, P2: ১৯)।** ফেজ R-তে বানানো হয়েছে: #২৯/#৩২/#৩৩/#৩৪ (context pack — SSOT auto-inject + per-agent memory + client persistence + ৩-স্তর loader) — COVERED-NEW ১১ → ১৫; GAP ৩৯ → ৩৫। ফেজ Q-তে বানানো হয়েছে: #২২/#৯২/#৯৩/#৯৫ (usage tracking + admin stats/tools) — COVERED-NEW ৭ → ১১; #১২৭ ফেজ N-এ ওয়্যার হয়েছিল, stale row ঠিক করা হয়েছে — WIRED-COPIED ৩৬ → ৩৭। (#৪৪ PARTIAL, #১০৫ COVERED-NEW (আংশিক) — ওরা PRESENT-NOT-WIRED নয়। #৮১–৮৩/#১২৯ ফেজ N-এ ওয়্যার হয়েছিল, কিন্তু মূল টেবিলে ভুল করে PRESENT-NOT-WIRED লেখা ছিল — এই ধাপে ঠিক করা হয়েছে।)
 
 ## বেসলাইন — নতুন thin api.js আসলে কী করে
 
@@ -131,7 +132,7 @@
 | 68 | TransportAdapter class — uds/tcp/ws/sse/http একত্রিত অ্যাডাপ্টার (১০৮৪৫) | GAP | একত্রিত অ্যাডাপ্টার নেই; সবচেয়ে কাছের `universal-adapter/transport-http.js` — `handle()` শুধু HTTP/SSE | P2 |
 | 69 | MCP Socket Server — UDS (Linux/Mac) + TCP fallback (Windows) (১০৬৬৯) | PRESENT-NOT-WIRED (আংশিক) | `transport/uds-gateway.js` — `createUdsGateway()` (HTTP over UDS + newline-JSON MCP, fallback পাথ, inode cleanup) আছে; Windows TCP fallback যাচাই হয়নি; thin api.js-এ ওয়্যার হয় না; `transport/stdio-openai.js` UDS *ক্লায়েন্ট* | — |
 | 70 | Handle MCP message over UDS (৭৩৫৪) | PRESENT-NOT-WIRED (আংশিক) | একই `transport/uds-gateway.js` (`onMcpMessage`); `handleUdsMcpMessage`-এর সমতুল্য ওয়্যার হয় না | — |
-| 71 | WebSocket — upgrade + message handling (১০৪০১) | GAP | thin api.js বা `transport/`-এ WebSocket কোড নেই (`ws` লাইব্রেরি নেই, `server.on('upgrade')` নেই) | P1 |
+| 71 | WebSocket — upgrade + message handling (১০৪০১) | COVERED-NEW | ফেজ U — নতুন মডিউল `transport/websocket.js` (RFC 6455, zero-dependency — `node:crypto` SHA-1; handshake + frame parse 126/127 + fragmentation + ping/pong/close; unmasked→1002, binary→1003, invalid UTF-8→1007, oversized→1009, max 1 MiB) + thin `api.js`-এ `server.on('upgrade')` (`/` ও `/ws`, অথ-ফার্স্ট — ফেজ M authenticate; অথ ছাড়া 401, কখনো anonymous নয়) + মেসেজ প্রোটোকল (mcp → `mcp_result`, chat → delta + `response_done`, ping → pong) + পার-কানেকশন working dir | P1 |
 | 72 | Pusher/SSE push — `triggerPusherEvent`/`pushLog`/`pushAgentStatus`/`pushOutput`/`pushDone` (৫৪৩৯) | GAP | push ফাংশন কোথাও নেই; SSE শুধু MCP স্ট্রিম হিসেবে আছে (`universal-adapter/transport-http.js` — `openSSE()`) | P2 |
 | 73 | Graceful shutdown (১১৯৮৭) | PRESENT-NOT-WIRED (আংশিক) | thin api.js-এ SIGINT/SIGTERM হ্যান্ডলার নেই, `server.close()` নেই, SSE/UDS cleanup নেই; `start.js` (১২৭৪–১২৭৮) SIGINT/SIGTERM-এ শুধু bridge child থামায় | — |
 
@@ -199,38 +200,37 @@
 | 131 | `GET /api/memory` | WIRED-COPIED (Phase O) | `modules/project-memory.js` — `createProjectMemory()` + `modules/sessions.js` — `SessionStore` archive আছে; পার-সেশন/গ্লোবাল মেমরি ফেরত দেওয়ার একক এন্ডপয়েন্ট নেই Phase O: `GET /api/memory` ওয়্যার (readState only; recent/search not wired (migration)) — টেস্ট ৪৬/৪৬, লাইভে প্রমাণিত। | — |
 | 132 | `POST /api/connect` | GAP | একত্রিত handshake/read_file/write_file এন্ডপয়েন্ট নেই; টুকরো আছে (tool-dispatcher ডিসপ্যাচারে read/write_file টুল) কিন্তু হ্যান্ডলার নেই — আর পুরনো হ্যান্ডলার অথ ছাড়া ফাইল অ্যাক্সেস দিত, তাই আবার বানালে আগে অথ ডিজাইন লাগবে (অথ ছাড়া ফেরালে P0) | P1 |
 
-## GAP LIST — প্রায়োরিটি ক্রমে (মোট ২১টি)
+## GAP LIST — প্রায়োরিটি ক্রমে (মোট ২০টি)
 
 ### P0 — আগে বানাতে হবে (০টি)
 
 সব শেষ — #২৩ Tool Execution Loop (ফেজ L), #১২০/#১২১/#১২২/#১২৩ auth (ফেজ M)। মূল টেবিলের stale row ফেজ S-তে ঠিক করা হয়েছে।
 
-### P1 — এরপর (২টি)
+### P1 — এরপর (১টি)
 
-1. **WebSocket (#৭১)** — upgrade + মেসেজ হ্যান্ডলিং বানাতে হবে।
-2. **`POST /api/connect` (#১৩২)** — handshake/read_file/write_file এন্ডপয়েন্ট বানাতে হবে — তবে আগে অথ ডিজাইন লাগবে (পুরনো হ্যান্ডলার অথ ছাড়া ফাইল অ্যাক্সেস দিত)।
+1. **`POST /api/connect` (#১৩২)** — handshake/read_file/write_file এন্ডপয়েন্ট বানাতে হবে — তবে আগে অথ ডিজাইন লাগবে (পুরনো হ্যান্ডলার অথ ছাড়া ফাইল অ্যাক্সেস দিত)। অথ ডিজাইন তৈরি (`document/DESIGN-CONNECT-AUTH.md`), ভাইয়ার অনুমোদনের অপেক্ষায়।
 
 ### P2 — পরে (১৯টি)
 
-3. **Cache (#৭)** — ক্রস-সেশন ইউজার ক্যাশ বানাতে হবে।
-4. **Auto-Setup (#১০)** — `.missionbarisal/` + এডিটর কনফিগ (`version.json`/`mcp-config.json`/`vscode.json`/`jetbrains.json`/`editor-config.json`) তৈরি বানাতে হবে।
-5. **Provider admin (#২০)** — save/test/sync/delete/validate বানাতে হবে।
-6. **Agent-call parsing (#৩৯)** — `parseAgentCalls()`/`executeAgentCall()` বানাতে হবে।
-7. **Git Runtime Download (#৪৫)** — `downloadFromGit()` বানাতে হবে।
-8. **Emoji Strip (#৪৮)** — `stripEmoji()` বানাতে হবে।
-9. **Locks (#৬০)** — লক-লগ (`writeLockLog`/`readLockLogs`/`getLockStats`) বানাতে হবে।
-10. **R2T (#৬১)** — R2T ভার্চুয়াল-মডেল পথ বানাতে হবে (env-gated ছিল — না-ও লাগতে পারে)।
-11. **CORS + origin allowlist (#৬২)** — CORS হেডার + origin allowlist বানাতে হবে।
-12. **TransportAdapter (#৬৮)** — uds/tcp/ws/sse/http একত্রিত অ্যাডাপ্টার বানাতে হবে।
-13. **Pusher/SSE push (#৭২)** — `triggerPusherEvent`/`pushLog`/`pushAgentStatus`/`pushOutput`/`pushDone` বানাতে হবে।
-14. **`GET /api/transports` (#৭৯)** — ট্রান্সপোর্ট তালিকার এন্ডপয়েন্ট বানাতে হবে।
-15. **`GET /api/pusher-config` (#৮৮)** — Pusher কনফিগ এন্ডপয়েন্ট বানাতে হবে (Pusher নিজে ফেরাতে হলে)।
-16. **`GET /api/admin/session-log` (#৯৪)** — সেশন-লগ রিডার বানাতে হবে।
-17. **`GET /api/locks` (#৯৬)** — লক তালিকার এন্ডপয়েন্ট বানাতে হবে।
-18. **`GET /api/sessions/search` (#১০৪)** — সেশন সার্চ বানাতে হবে।
-19. **`GET /api/config/origin` (#১১১)** — origin-কনফিগ এন্ডপয়েন্ট বানাতে হবে।
-20. **`GET /api/config/mcp` (#১১২)** — MCP কানেকশন-কনফিগ এন্ডপয়েন্ট বানাতে হবে।
-21. **`GET /api/admin/ssot-status` (#১২৪)** — SSOT স্ট্যাটাস এন্ডপয়েন্ট বানাতে হবে।
+2. **Cache (#৭)** — ক্রস-সেশন ইউজার ক্যাশ বানাতে হবে।
+3. **Auto-Setup (#১০)** — `.missionbarisal/` + এডিটর কনফিগ (`version.json`/`mcp-config.json`/`vscode.json`/`jetbrains.json`/`editor-config.json`) তৈরি বানাতে হবে।
+4. **Provider admin (#২০)** — save/test/sync/delete/validate বানাতে হবে।
+5. **Agent-call parsing (#৩৯)** — `parseAgentCalls()`/`executeAgentCall()` বানাতে হবে।
+6. **Git Runtime Download (#৪৫)** — `downloadFromGit()` বানাতে হবে।
+7. **Emoji Strip (#৪৮)** — `stripEmoji()` বানাতে হবে।
+8. **Locks (#৬০)** — লক-লগ (`writeLockLog`/`readLockLogs`/`getLockStats`) বানাতে হবে।
+9. **R2T (#৬১)** — R2T ভার্চুয়াল-মডেল পথ বানাতে হবে (env-gated ছিল — না-ও লাগতে পারে)।
+10. **CORS + origin allowlist (#৬২)** — CORS হেডার + origin allowlist বানাতে হবে।
+11. **TransportAdapter (#৬৮)** — uds/tcp/ws/sse/http একত্রিত অ্যাডাপ্টার বানাতে হবে।
+12. **Pusher/SSE push (#৭২)** — `triggerPusherEvent`/`pushLog`/`pushAgentStatus`/`pushOutput`/`pushDone` বানাতে হবে।
+13. **`GET /api/transports` (#৭৯)** — ট্রান্সপোর্ট তালিকার এন্ডপয়েন্ট বানাতে হবে।
+14. **`GET /api/pusher-config` (#৮৮)** — Pusher কনফিগ এন্ডপয়েন্ট বানাতে হবে (Pusher নিজে ফেরাতে হলে)।
+15. **`GET /api/admin/session-log` (#৯৪)** — সেশন-লগ রিডার বানাতে হবে।
+16. **`GET /api/locks` (#৯৬)** — লক তালিকার এন্ডপয়েন্ট বানাতে হবে।
+17. **`GET /api/sessions/search` (#১০৪)** — সেশন সার্চ বানাতে হবে।
+18. **`GET /api/config/origin` (#১১১)** — origin-কনফিগ এন্ডপয়েন্ট বানাতে হবে।
+19. **`GET /api/config/mcp` (#১১২)** — MCP কানেকশন-কনফিগ এন্ডপয়েন্ট বানাতে হবে।
+20. **`GET /api/admin/ssot-status` (#১২৪)** — SSOT স্ট্যাটাস এন্ডপয়েন্ট বানাতে হবে।
 
 ## সারাংশ — গণনা
 
@@ -238,11 +238,11 @@
 
 | স্ট্যাটাস | সংখ্যা |
 |---|---|
-| COVERED-NEW (নিজের মডিউল + ওয়্যার করা) | ২৯ |
+| COVERED-NEW (নিজের মডিউল + ওয়্যার করা) | ৩০ |
 | WIRED-COPIED (কপি করা ফাইল + ওয়্যার করা) | ৩৭ |
 | PRESENT-NOT-WIRED (কোড আছে, ওয়্যার হয়নি) | ২৭ |
 | PARTIAL (আংশিক) | ১৮ |
-| GAP (কোথাও নেই) | ২১ (P0: ০, P1: ২, P2: ১৯) |
+| GAP (কোথাও নেই) | ২০ (P0: ০, P1: ১, P2: ১৯) |
 
 ## মূল কথা — ৫ লাইনে
 

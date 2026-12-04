@@ -1,0 +1,287 @@
+# ইনডেক্স — Zombie-Coder (মাস্টার সূচি)
+
+> এক জায়গায় সবকিছু: ডকুমেন্ট (§১), মডিউল/প্যাচ রেজিস্ট্রি (§২), ফেজ টেবিল (§২-খ), GitHub-এর stale পাথ (§৩)।
+> আপডেট: ২০২৬-১২-০৪ (DESIGN-CONNECT-AUTH যোগ)। লোকাল রুট clean — ডকুমেন্ট শুধু `README.md`; GitHub-এর পুরনো কপি §৩-এ।
+> নিয়ম: পাথ যা আছে তাই লেখা। কোথাও "ডকে নেই" মানে সত্যিই ডকে নেই — অনুমান নয়। সংখ্যা সব গোনা (find/grep/GitHub listing দিয়ে)।
+
+## §১ ডকুমেন্ট (৮১টা — এই INDEX.md সহ)
+
+### document/ — গোড়া (১০টা)
+
+- `document/INDEX.md` — এই ফাইল — মাস্টার সূচি (ধাপ ৫)।
+- `document/DESIGN-CONNECT-AUTH.md` — ডিজাইন — POST /api/connect-এর অথ, গ্যাপ #132 (২০২৬-১২-০৪)।
+- `document/FEATURE-GAP-CHECK.md` — ফিচার গ্যাপ চেক — পুরনো api.js বনাম নতুন মডিউল
+- `document/JOIN-PLAN.md` — জোড়া লাগানোর পরিকল্পনা — zombiebd কপি + আমাদের মডিউল (ভাইয়ার নির্দেশ, ২০২৬-১২-০২)
+- `document/PLAN-V2-ARCHITECTURE.md` — পরিকল্পনা v2 — ভাইয়ার মন্তব্য + আমার মতামত
+- `document/PUZZLE-NOTES.md` — পাজল নোট — এক ফাংশন, সব জায়গায়
+- `document/RESEARCH-BD-AGENT-MARKET.md` — বাংলাদেশ মার্কেট রিসার্চ — প্রথম পাস (২০২৬-১১-৩০)
+- `document/RUNBOOK.md` — Runbook — zombiebd অডিট
+- `document/STATUS.md` — Status
+- `document/TEST-PLAN.md` — Test Plan — সুনির্দিষ্ট বিষয়ই টেস্ট করবে
+
+### document/audit/ — টপ-টু-বটম অডিট (১৬টা)
+
+- `document/audit/CHECKLIST-ZOMBIEBD-TOP-TO-BOTTOM.md` — Checklist — zombiebd, টপ-টু-বটম (মাঝখান দিয়ে নয়)
+- `document/audit/STEP-01-REAL-FLOW.md` — ধাপ ১ — বাস্তব ফ্লো: সিস্টেম রান করার পরে কী কী রান হয়
+- `document/audit/STEP-02-BUILD-NETWORK.md` — ধাপ ২ — বিল্ড গভীরে, ৮০/৪৪৩, UDS/TCP
+- `document/audit/STEP-03-PERSONA-PROVIDER.md` — ধাপ ৩ — এজেন্টের persona + প্রোভাইডার binding
+- `document/audit/STEP-04-MEMORY.md` — ধাপ ৪ — মেমরি: কীভাবে তৈরি হয়
+- `document/audit/STEP-05-DATABASE.md` — ধাপ ৫ — ডেটাবেস: টেবিল, কলাম, নরমালাইজেশন
+- `document/audit/STEP-06-TOOLS-SYLLABUS.md` — ধাপ ৬ — টুল + সিলেবাস/SSOT
+- `document/audit/STEP-07-HARDCODED-DUPLICATES.md` — ধাপ ৭ — হার্ডকোড + ডুপ্লিকেট: কোনো হার্ডকোড নয়, কোনো অসংগতি নয়
+- `document/audit/STEP-08-SECURITY-OUTCOME.md` — ধাপ ৮ — সিকিউরিটি: আলাদা কাজ নয়, টপ-টু-বটমের ফল
+- `document/audit/STEP-09-API-DUPLICATES.md` — ধাপ ৯ — api.js ডুপ্লিকেট স্ক্যান
+- `document/audit/STEP-10-MODULES-VS-API.md` — ধাপ ১০ — মডিউল বনাম api.js: ডুপ্লিকেট কোথায়?
+- `document/audit/STEP-11-PORT-SSOT.md` — ধাপ ১১ — পোর্ট: env-এর পোর্টই একমাত্র পোর্ট
+- `document/audit/STEP-12-MODEL-AGENT-RESOLUTION.md` — ধাপ ১২ — মডেল/এজেন্ট রেজল্যুশন: DB → ফলব্যাক → না হলে ব্যর্থ
+- `document/audit/STEP-13-BEHAVIOR-DUPLICATES.md` — ধাপ ১৩ — আচরণের ডুপ্লিকেট: নাম আলাদা, কাজ এক
+- `document/audit/STEP-14-DEAD-IMPORTS.md` — ধাপ ১৪ — মরা import: require করা হয়েছে, ব্যবহার হয়নি
+- `document/audit/STEP-15-MCP-SHAPES-DB.md` — ধাপ ১৫ — MCP রিটার্ন শেপ + DB অ্যাক্সেস: এক helper, এক জায়গা
+
+### document/checklists/ (৩টা)
+
+- `document/checklists/CHECKLIST-ADAPTER.md` — Checklist — adapter (azurebluezone/adapter)
+- `document/checklists/CHECKLIST-IMPLEMENTATION-RUN.md` — বাস্তবায়ন রান — চেকলিস্ট (ভাইয়ার নির্দেশ, ২০২৬-১১-৩০)
+- `document/checklists/CHECKLIST.md` — Checklist — api.js ভাঙা, ধাপে ধাপে
+
+### document/foundation/ (২টা)
+
+- `document/foundation/CONTEXT-BUDGET.md` — কনটেক্সট বাজেট — লেজার (ফেজ A ধাপ ২)
+- `document/foundation/ETHICS-MODULE-SPEC.md` — শেয়ার এথিক্স মডিউল — নকশা (ফেজ A)
+
+### document/phase/ — ফেজের ডক (৩১টা)
+
+- `document/phase/PHASE-A-STEP-1-ETHICS-EXTRACTION.md` — ফেজ A ধাপ ১ — ৯ এজেন্টের এথিক্স বের করা (বিসমিল্লাহ)
+- `document/phase/PHASE-A-STEP-2-DOMAIN-METADATA.md` — ফেজ A ধাপ ২ — ডোমেইন মেটাডাটা + শেয়ার এথিক্স বাস্তবায়ন
+- `document/phase/PHASE-A-STEP-3-BOOTSTRAP-SEED.md` — ফেজ A ধাপ ৩ — বুটস্ট্র্যাপ সিড + DB স্কিমা
+- `document/phase/PHASE-B-STEP-1-MODEL-COMPONENT.md` — ফেজ B ধাপ ১ — মডেল কম্পোনেন্ট (রেজিস্ট্রি + রেজল্যুশন + ক্যাপাবিলিটি)
+- `document/phase/PHASE-B-STEP-2-MODEL-SEED.md` — ফেজ B ধাপ ২ — মডেল সিড মডিউল (ENV থেকে)
+- `document/phase/PHASE-B-STEP-3-PROVIDER-MIRROR.md` — ফেজ B ধাপ ৩ — প্রোভাইডার মিরর মডিউল
+- `document/phase/PHASE-B-STEP-4-BOOT-WIRING.md` — ফেজ B ধাপ ৪ — বুটের তারের কাজ (সিড + মিরর ক্রম)
+- `document/phase/PHASE-B-STEP-5-MODEL-MASKING.md` — ফেজ B ধাপ ৫ — মডেল মাস্কিং / নরমালাইজার
+- `document/phase/PHASE-C-STEP-1-TOOL-DISPATCHER.md` — ফেজ C — টুল ডিসপ্যাচার + কিওয়ার্ড টেবিল + স্যানিটাইজার শক্ত করা
+- `document/phase/PHASE-D-STEP-1-MISSION-ROUTER.md` — ফেজ D ধাপ ১ — মিশন রাউটার + ডিবেট বাজেট + সিঙ্গেল ভেরিফিকেশন
+- `document/phase/PHASE-D-STEP-2-MISSION-EXECUTOR.md` — ফেজ D ধাপ ২ — মিশন এক্সিকিউটর (ডিসপ্যাচ + বাজেট-আগে + একটাই এজেন্ট-কল)
+- `document/phase/PHASE-E-STEP-1-WEB-INTERPRETER.md` — ফেজ E ধাপ ১ — ওয়েব ইন্টারপ্রেটার সীমানা
+- `document/phase/PHASE-E-STEP-2-WORKING-DIR.md` — ফেজ E ধাপ ২ — working-dir ম্যানেজার
+- `document/phase/PHASE-F-SKILLS.md` — ফেজ F — স্কিলস: canonical JSON + frontmatter parser + on-demand লোড
+- `document/phase/PHASE-G-COMPILER.md` — ফেজ G — কম্পাইলার (write → compile → report)
+- `document/phase/PHASE-H-CLIENT-TRUST.md` — ফেজ H — ক্লায়েন্ট ট্রাস্ট (headers, version, ACME, handshake)
+- `document/phase/PHASE-I-PATHS.md` — ফেজ I — পাথ: গ্লোবাল + working dir, UDS হেড/ম্যানিফেস্ট
+- `document/phase/PHASE-J-PLANNING.md` — ফেজ J — প্ল্যানিং মডিউল: ভাগ ছাড়া কাজ শুরু নয়
+- `document/phase/PHASE-K-BUILD.md` — ফেজ K — বিল্ড মডিউল: একটা সাবটাস্ক একবারে
+- `document/phase/PHASE-L-TOOL-LOOP.md` — Phase L — Tool Execution Loop (P0 gap #23) + Agent-Call Parsing (P2 gap #39)
+- `document/phase/PHASE-M-AUTH.md` — Phase M — Auth (P0 gaps #120–123)
+- `document/phase/PHASE-N-PROVIDER-HEALTH.md` — Phase N — Provider Fallback + Health + Rate-Limit (P1 gaps #14, #15, #21, #77, #78, #127)
+- `document/phase/PHASE-O-API-INTEGRATION.md` — Phase O — API Integration (read-only routes + POST /api/normalize)
+- `document/phase/PHASE-P-STREAMING-POST-ROUTES.md` — ফেজ P — স্ট্রিমিং SSE + POST রুট
+- `document/phase/PHASE-Q-USAGE-TRACKING.md` — ফেজ Q — Usage Tracking + Admin Observability
+- `document/phase/PHASE-R-CONTEXT-PACK.md` — ফেজ R — Context Pack (ট্রে)
+- `document/phase/PHASE-S-WEB-SEARCH.md` — ফেজ S — Real Web Search
+- `document/phase/PHASE-T-ADMIN-MUTATIONS.md` — ফেজ T — Admin Mutations (config + mcp-remote add/remove)
+- `document/phase/PHASE-U-WEBSOCKET.md` — ফেজ U — WebSocket (upgrade + message handling)
+- `document/phase/STEP-3-LEAK-FIXES.md` — ধাপ ৩ — লিক ফিক্স (External-Origin Leak Fixes)
+- `document/phase/STEP-4-FINAL-VERIFICATION.md` — ধাপ ৪ — ফাইনাল ভেরিফিকেশন (পুনর্গঠন শেষ)
+
+### document/runbooks/ — পুরনো রানবুক (৭টা)
+
+- `document/runbooks/RB-01-api-monolith.md` — RB-01 — api.js মনোলিথ
+- `document/runbooks/RB-02-provider-binding.md` — RB-02 — Provider binding অদৃশ্য
+- `document/runbooks/RB-03-tool-count.md` — RB-03 — টুল সংখ্যা ৩৬ / ১০১ / ১৫৫
+- `document/runbooks/RB-04-mission-multiagent.md` — RB-04 — mission নামে এক এজেন্ট
+- `document/runbooks/RB-05-tests.md` — RB-05 — টেস্ট রানার নেই
+- `document/runbooks/RB-06-security-p0.md` — RB-06 — সিকিউরিটি P0
+- `document/runbooks/RB-07-streaming-writefile.md` — RB-07 — স্ট্রিমিং fallback নেই, write_file যাচাই নেই
+
+### document/zombiebd-docs/ — zombiebd-র কপি করা ডক (১১টা, অন্যের লেখা — ছোঁয়া হয়নি)
+
+- `document/zombiebd-docs/ADR-001-APIJS-COMPOSITION-ROOT.md` — ADR-001 — api.js হবে COMPOSITION ROOT
+- `document/zombiebd-docs/AGENT-PROVIDER-MATRIX.md` — Agent → provider matrix
+- `document/zombiebd-docs/AUDIT-APIJS-2026-11-23.md` — api.js গভীর অডিট — ডুপ্লিকেট, মডিউল, ট্রান্সপোর্ট, পার্সোনা, কম্পাইলার ও সিলেবাস
+- `document/zombiebd-docs/AUDIT-PROVIDERS-2026-11-19.md` — প্রোভাইডার ও MCP অডিট — ২০২৬-১১-১৯
+- `document/zombiebd-docs/E2E-REPORT-2026-11-06.md` — Agent transport E2E proof
+- `document/zombiebd-docs/EDGE-RUNTIME-SPEC.md` — EDGE-RUNTIME-SPEC
+- `document/zombiebd-docs/GUIDEBOOK-2026-11-20.md` — GUIDEBOOK — জম্বি বিডি গেটওয়ে
+- `document/zombiebd-docs/PLAN-2026-11-20.md` — করণীয় পরিকল্পনা — 2026-11-20
+- `document/zombiebd-docs/PLAN-2026-11-24-A2Z.md` — A-to-Z বাস্তবায়ন পরিকল্পনা — ZombieCoder / Mission Barisal
+- `document/zombiebd-docs/RUNBOOK-OPTIMIZATION-2026-11-19.md` — RUNBOOK — Single-Truth Optimization (2026-11-19)
+- `document/zombiebd-docs/SURFACE-POLICY.md` — Surface policy
+
+### document/hidden-chars-report.md (১টা)
+
+- `document/hidden-chars-report.md` — Hidden-chars report — text read only, no code run (চেকার `tools/check-hidden-chars.py` বানায়; বেসলাইন ৪৯ — সব known false positive)
+
+## §২ মডিউল/প্যাচ রেজিস্ট্রি — কোড কোথায়, কে বানিয়েছে, কী আমদানি করে
+
+"আমদানি" = ফোল্ডারের non-test `.js` ফাইলগুলোর `require()` — grep দিয়ে গোনা, dedup করা। টেস্ট ফাইলের require এখানে নেই।
+"ফেজ" = `document/phase/`-র ডকে উল্লেখ অনুযায়ী; "ডকে উল্লেখ নেই" মানে কোনো ফেজ ডকে ওই ফোল্ডারের ফাইলের পাথ নেই।
+
+### রুট ফাইল
+
+- `api.js` (২,১৯০ লাইন) — পাতলা এন্ট্রি: বুট + রুট + ওয়্যারিং। require ৪৬টা (৪৫ ইউনিক — ১টা dynamic `agent/<id>`): `agent/index`, `external-mcp/external-mcp`, `external-mcp/mcp-client`, `lib/domain-config`, `lib/env`, `lib/note-store`, `lib/session-registry`, `lib/system-info`, `modules/agents`, `modules/anti-dote`, `modules/auth/auth`, `modules/client-trust/client-trust`, `modules/config`, `modules/context-pack/context-pack`, `modules/mission/mission-executor`, `modules/mission/mission-router`, `modules/project-memory`, `modules/sessions`, `modules/syllabus`, `modules/system-identity`, `modules/tool-dispatcher/tool-dispatcher`, `modules/tool-loop/tool-loop`, `modules/usage-tracking/usage-tracking`, `modules/web-search/web-search`, `modules/web/node-fs-seam`, `modules/web/web-interpreter`, `modules/web/working-dir`, `modules/workspace`, `modules/workspace-adapter`, `normalizer/index`, `package.json`, `provider/custom`, `provider/index`, `provider/models/boot-wiring`, `provider/models/model-mask`, `provider/models/model-registry`, `provider/models/models-seed`, `provider/provider-health/provider-health`, `tools/zombiebd/tools-manifest`, `transport/websocket`, `fs`, `http`, `node:sqlite`, `path`।
+- `start.js` / `start.sh` — লঞ্চার (এন্ট্রি; start.js রুট ধরে নিয়ে লেখা — সরাতে ভাইয়ার সায় লাগবে)।
+- `.env.example` (১৯০ লাইন, ১৫১ key — ধাপ ৫-এ ৩৩৪ থেকে ট্রিম; সব active KEY=value লাইন আগের মতোই, একই ক্রমে) — `cp .env.example .env`, তারপর key বসাও। `.env` কখনো কমিট হয় না।
+- `identity.json` — পরিচয় (ZombieCoder, v3.2.1, owner Sahon Srabon) — ফেজ O-তে নতুন বানানো।
+- `package.json` — নাম/ভার্সন/স্ক্রিপ্ট (Node ≥ 24, zero-dependency)।
+
+### ফোল্ডার
+
+| ফোল্ডার | কী করে | ফেজ (তৈরি / শেষ বদল) | আমদানি (non-test .js-র require) |
+|---|---|---|---|
+| `lib/` (২৮ js) | শেয়ার helper — env, net, session registry, fs-scope, tool-budget, secret-store, foundation (এথিক্স/পার্সোনা/সিড/স্কিমা), paths | তৈরি: ফেজ A (foundation) / শেষ বদল: ফেজ O | node:fs/path/crypto/os/http(s)/sqlite + `lib/env`, `lib/net` + `provider/models/model-mask.js` + `transport/uds-gateway` |
+| `modules/` (৪৮ js) | ফিচার মডিউল — প্রতিটা নিজের ফোল্ডারে (auth, mission, web, skills, compiler, planning, build, tool-loop, context-pack, web-search, usage-tracking, config, client-trust, tool-dispatcher…) | তৈরি: ফেজ C / শেষ বদল: ফেজ T | node:fs/path/crypto/child_process/http(s)/sqlite/vm + `lib/env`, `lib/system-info`, `lib/text-integrity.js` + `modules/agents`, `modules/syllabus`, `modules/workspace(-adapter)`, `modules/mission/mission-router.js`, `modules/verify.js`, `modules/intent`, `modules/goals.js`, `modules/system-identity` + `tools/context-slimmer` |
+| `provider/` (২০ js) | প্রোভাইডার লেয়ার — registry/seed/mirror/mask/boot-wiring, health/fallback, custom_N, ollama/groq/gemini/opencode/bridge | তৈরি: ফেজ A ধাপ ৩ / শেষ বদল: ফেজ P | node:fs/path/http/http2/https/url + `lib/env`, `lib/expand-env.js`, `lib/foundation/bootstrap-seed.js`, `lib/provider-timeout`, `lib/size-budget`, `lib/tool-budget.js`, `lib/zc-log` + `normalizer` + `provider/capabilities`, `provider/custom`, `provider/defaults`, `provider/gemini`, `provider/groq`, `provider/llamacpp`, `provider/ollama`, `provider/openai`, `provider/opencode`, `provider/tools`, `provider/transport`, `provider/validator`, `provider/schema-compile.js`, `provider/models/models-seed.js`, `provider/models/provider-mirror.js` |
+| `external-mcp/` (১০ js) | বাইরের MCP সার্ভার — stdio/remote ক্লায়েন্ট, servers.json | তৈরি: ফেজ O / শেষ বদল: ফেজ T (add/remove + SSRF গার্ড) | node:child_process/dns/fs/http(s)/os/path/readline/url + `lib/env`, `lib/expand-env.js` + `external-mcp/mcp-client.js`, `external-mcp/mcp-stdio-client.js`, `external-mcp/stdio-transport.js` |
+| `bridge/` (১ js) | local-llm-bridge — গেটওয়ের প্রোভাইডার হিসেবে ব্রিজ | ফেজ ডকে উল্লেখ নেই — join-যুগের ফাইল (cleanup-এ `local-llm-bridge.js` → `bridge/`) | node:child_process/crypto/fs/http/os/path + `lib/bridge-upstreams`, `lib/env`, `lib/provider-timeout` |
+| `transport/` (৭ js) | UDS গেটওয়ে, cdp-pipe, protobuf, WebSocket | তৈরি: join-যুগ / শেষ বদল: ফেজ U (websocket.js + test-websocket.js) | node:child_process/crypto/fs/http/http2/net/os/path/readline + `transport/protobuf` + `transport/websocket` |
+| `agent/` (১০ js) | ৯ এজেন্টের সংজ্ঞা + index (vm দিয়ে লোড) | ফেজ ডকে উল্লেখ নেই — join-যুগের এজেন্ট সংজ্ঞা | node:fs/path/vm (শুধু `agent/index.js`-এ; ৯ এজেন্ট ফাইলে require নেই) |
+| `normalizer/` (২ js) | রেসপন্স নরমালাইজার | ফেজ O-তে উল্লেখ | `external-tools/tool.js`, `normalizer/index.js` |
+| `universal-adapter/` (৯ js) | অ্যাডাপ্টার — মূল সার্ভার ছোঁয় না; মূল সিস্টেমের পর | ফেজ ডকে উল্লেখ নেই — join-যুগের অ্যাডাপ্টার | node:child_process/crypto/fs/http(s)/net/os/path/readline/url + `lib/zc-log` + `universal-adapter/circuit`, `universal-adapter/discover`, `universal-adapter/main-sync`, `universal-adapter/personas`, `universal-adapter/registry`, `universal-adapter/tls`, `universal-adapter/transport-http`, `universal-adapter/transport-stdio` |
+| `deploy/` (০ js) | ডেপ্লয় স্ক্রিপ্ট (`install-edge.sh`) | ফেজ ডকে উল্লেখ নেই — join-যুগের ডেপ্লয় স্ক্রিপ্ট | — (js নেই) |
+| `public/` (০ js) | অ্যাডমিন প্যানেল HTML (`admin.html`) | ধাপ ৩-এ উল্লেখ — মৃত কোড (L6: কোনো static রুট নেই; প্যানেল ওয়্যার হলে Phase M auth-এ আপডেট হবে) | — (js নেই) |
+| `skills/` (০ js) | স্কিল ডেটা (`404__Not_Found.md`, `_instructions.md`) + `skills.db` (binary — লোকাল-শুধু, §৩ দেখো) | ফেজ ডকে উল্লেখ নেই — স্কিল ডেটা, লোডার পড়ে (ডকুমেন্ট নয়) | — (js নেই) |
+| `scripts/` (১০ js) | ইনস্টলার/লঞ্চার/যাচাই স্ক্রিপ্ট (env-ensure, build, install, verify…) | ফেজ ডকে উল্লেখ নেই; ধাপ ২-এ `build.js`-র COPY_DIRS ঠিক হয়েছে (STATUS.md) | node:child_process/crypto/fs/https/os/path/sqlite + `lib/env` + `modules/data-prune.js`, `modules/edge-proxy` + `provider`, `provider/tools` |
+| `tools/` (৬ js) | চেকার/স্ক্যানার স্ক্রিপ্ট (hidden-chars, duplicates, ethics-extract…) + `tools/zombiebd/` (sanitizer, manifest, sync) | তৈরি: ফেজ A ধাপ ১ / শেষ বদল: ফেজ O | node:fs/path/sqlite + `tools/agent` |
+| `tests/` (১০১ js) | টেস্ট — ৯টা `test-*.js` (গোনা স্যুটের অংশ; মোট ৩৪টা `test-*.js` রিপো-জুড়ে, ১,৬৬৫ assert, ০ fail) + ৮৩টা `*-check.js` (join-যুগের লেগেসি চেক — অনেকগুলো thin `api.js`-এর সাথে মেলে না, গোনা স্যুটের বাইরে) + ১০টা অন্যান্য (e2e/smoke/helper/`.test.js`) — `test-app-root-check.js` দুই গ্রুপেই আছে, তাই যোগফল ১০২ দেখালেও ফাইল ১০১টা | তৈরি: ফেজ O (`test-api-integration.js`) / শেষ বদল: ফেজ U | `api.js`, `provider/`, `lib/`, `modules/` + node:assert/fs/http/path/sqlite… (ফাইলভেদে আলাদা — উপরের ফোল্ডারগুলো দেখো) |
+
+**ধরা পড়া অসংগতি (ডকে সৎভাবে লেখা — ঠিক করা হয়নি, এই ধাপের কাজ নয়):**
+
+- `modules/integrations.js`-এ `require("modules/modules/integrations.js")` — ওই পাথ রিপোতে নেই (`modules/modules/` ফোল্ডারই নেই); আর `api.js` ওই ফাইল require-ও করে না — মৃত ফাইল, মৃত require।
+- ফেজ C-র ডকে `tools/tool-sanitizer.js` আর `tools/tools-manifest.js` লেখা — আসল ফাইল `tools/zombiebd/tool-sanitizer.js` আর `tools/zombiebd/tools-manifest.js` (`api.js` ওই পাথেই require করে)। ডকের পাথ stale।
+
+## §২-খ ফেজ টেবিল — ফেজ A–U + ধাপ ১–৪
+
+তারিখ STATUS.md থেকে। "ডকে উল্লেখিত ফাইল" = ফেজ ডকের লেখায় পাথ/ফাইলনাম হিসেবে যা আছে (backtick + bare নাম, রিপোতে মিলিয়ে যাচাই করা)। "আমদানি" = ওই ফেজের মূল নতুন মডিউল ফাইলের `require()` — যেখানে ফাইল চেনা যায়। কোনো ফেজ ডকেই ফাইলের তালিকা শূন্য নয় — তাই "ডকে ফাইলের তালিকা নেই" কোথাও লাগেনি।
+
+| ফেজ | তারিখ | ডকে উল্লেখিত ফাইল (মূলগুলো) | আমদানি |
+|---|---|---|---|
+| A ধাপ ১ | ২০২৬-১১-৩০ | `tools/extract-ethics.py`, `tools/tool-sanitizer.js` (ডকের পাথ — আসলে `tools/zombiebd/tool-sanitizer.js`) | extract-ethics.py: Python (require নেই); tool-sanitizer.js: node:fs (lazy, ফাংশনের ভেতরে) |
+| A ধাপ ২ | ২০২৬-১১-৩০ | `lib/foundation/ethics.js`, `lib/foundation/ethics-rules.json`, `document/foundation/CONTEXT-BUDGET.md` | ethics.js: node:fs, node:path |
+| A ধাপ ৩ | ২০২৬-১১-৩০ | `lib/foundation/bootstrap-seed.js`, `lib/foundation/db-schema.sql`, `provider/models/boot-wiring.js`, `api.js` | bootstrap-seed.js: `provider/models/model-mask.js`, node:fs/sqlite/path |
+| B ধাপ ১ | ২০২৬-১১-৩০ | `provider/models/model-registry.js`, `lib/model-choice.js`, `provider/capabilities.js`, `provider/defaults.js`, `provider/index.js`, `provider/models/models-seed.js`, `.env.example`, `api.js` | model-registry.js: (require নেই) |
+| B ধাপ ২ | ২০২৬-১১-৩০ | `provider/models/models-seed.js`, `.env.example`, `api.js` | models-seed.js: node:path |
+| B ধাপ ৩ | ২০২৬-১১-৩০ | `provider/models/provider-mirror.js`, `lib/net.js`, `.env.example`, `api.js` | provider-mirror.js: `provider/models/models-seed.js` |
+| B ধাপ ৪ | ২০২৬-১১-৩০ | `provider/models/boot-wiring.js`, `api.js` | boot-wiring.js: `lib/foundation/bootstrap-seed.js`, `provider/models/models-seed.js`, `provider/models/provider-mirror.js` |
+| B ধাপ ৫ | ২০২৬-১১-৩০ | `provider/models/model-mask.js`, `api.js` | model-mask.js: (require নেই) |
+| C | ২০২৬-১১-৩০ | `modules/tool-dispatcher/tool-dispatcher.js`, `modules/tool-dispatcher/tool-sanitizer.js`, `modules/surface-policy.js`, `lib/tool-budget.js`, `provider/tools.js`, `tools/tool-sanitizer.js`, `tools/tools-manifest.js`, `api.js` — (ডকের `tools/` পাথ দুটো stale — আসলে `tools/zombiebd/`-তে) | tool-dispatcher.js: node:path; tool-sanitizer.js: node:path |
+| D ধাপ ১ | ২০২৬-১১-৩০ | `modules/mission/mission-router.js`, `api.js` | mission-router.js: (require নেই) |
+| D ধাপ ২ | ২০২৬-১১-৩০ | `modules/mission/mission-executor.js`, `api.js` | mission-executor.js: `modules/mission/mission-router.js` |
+| E ধাপ ১ | ২০২৬-১১-৩০ | `modules/web/web-interpreter.js`, `modules/chat-interpreter.js`, `modules/surface-policy.js`, `api.js` | web-interpreter.js: (require নেই) |
+| E ধাপ ২ | ২০২৬-১১-৩০ | `modules/web/working-dir.js`, `modules/web/node-fs-seam.js` | working-dir.js: (require নেই) |
+| F | ২০২৬-১১-৩০ ২১:৫১ | `modules/skills/skills.js` | skills.js: (require নেই) |
+| G | ২০২৬-১১-৩০ ২২:১৬ | `modules/compiler/compiler.js`, `modules/compiler/node-syntax-seam.js` | compiler.js: (require নেই); node-syntax-seam.js: node:vm |
+| H | ২০২৬-১১-৩০ ২২:২৩ | `modules/client-trust/client-trust.js`, `modules/client-trust/node-tls-probe.js` | client-trust.js: (require নেই); node-tls-probe.js: node:http, node:https |
+| I | ২০২৬-১১-৩০ ২২:৫৫ | `lib/paths/paths.js`, `lib/paths/node-hash-seam.js` | paths.js: (require নেই); node-hash-seam.js: node:crypto |
+| J | ২০২৬-১১-৩০ ২৩:০১ | `modules/planning/planning.js`, `modules/mission/mission-executor.js` | planning.js: (require নেই) |
+| K | ২০২৬-১২-০২ ০১:০৭ | `modules/build/build.js`, `modules/build/node-check-seam.js` | build.js: (require নেই); node-check-seam.js: node:child_process, node:fs/promises, node:os, node:path, node:util |
+| L | ২০২৬-১২-০২ ০২:২০ | `modules/tool-loop/tool-loop.js`, `api.js` | tool-loop.js: (require নেই) |
+| M | ২০২৬-১২-০২ ০২:২০ | `modules/auth/auth.js`, `lib/foundation/db-schema.sql`, `api.js` | auth.js: node:crypto |
+| N | ২০২৬-১২-০২ ০২:২০ | `provider/provider-health/provider-health.js`, `api.js` | provider-health.js: (require নেই) |
+| O | ২০২৬-১২-০২ ০৬:০৭ | ২১ রুট ওয়্যার (`api.js`) + `identity.json`; উল্লেখিত: `external-mcp/`, `lib/admin-routes.js`, `lib/domain-config.js`, `lib/session-registry.js`, `lib/session-verify.js`, `lib/system-info.js`, `modules/agents.js`, `modules/auth/auth.js`, `modules/config.js` | `api.js`-র ৪৫ ইউনিক require (উপরে §২-র রুট ফাইলে পূর্ণ তালিকা) |
+| P | ২০২৬-১২-০২ ১৪:৩৯ | `api.js` (স্ট্রিমিং SSE + ৬ POST রুট), `provider/index.js` (`chatStream`) | provider `chatStream()` — স্ট্রিমিং সীম |
+| Q | ২০২৬-১২-০২ ১৭:৪৬ | `modules/usage-tracking/usage-tracking.js`, `api.js` | usage-tracking.js: (require নেই) |
+| R | ২০২৬-১২-০৩ ০৯:১৯ | `modules/context-pack/context-pack.js`, `api.js` | context-pack.js: `modules/syllabus`, `modules/workspace`, node:fs, node:path |
+| S | ২০২৬-১২-০৩ ২০:২৬ | `modules/web-search/web-search.js`, `api.js` | web-search.js: (require নেই — Node 24 global fetch) |
+| T | ২০২৬-১২-০৩ ২১:০২ | `modules/config.js`, `external-mcp/external-mcp.js`, `api.js` | config.js: (require নেই); external-mcp.js: `lib/expand-env.js`, `external-mcp/mcp-client.js`, `external-mcp/mcp-stdio-client.js`, node:dns, node:fs, node:path |
+| U | ২০২৬-১২-০৪ ১৯:০৩ | `transport/websocket.js`, `transport/test-websocket.js`, `tests/test-phase-u.js`, `tests/transport-helpers.js`, `api.js` | websocket.js: node:crypto |
+| ধাপ ১ | ২০২৬-১২-০২ ১৪:০০ | ফেজের ডক এক ফোল্ডারে — `document/phase/` (২৩টা PHASE-*.md তখন; এখন ৩১টা) | — (কোড ছোঁয়া হয়নি) |
+| ধাপ ২ | ২০২৬-১২-০২ ১৪:১০ | `work/` → kind-ফোল্ডার (`lib/`, `modules/`, `provider/`, `tests/`); `tests/test-api-integration.js` | পাথ ঠিক — require টার্গেট একই, জায়গা বদল |
+| ধাপ ৩ | ২০২৬-১২-০২ ১৪:১৭ | `api.js` + `provider/models/model-mask.js` (`stripRealNames`) + `provider/provider-health/provider-health.js` (`publicHealthReport`) + `modules/client-trust/client-trust.js` (`hasLeak`) | তিন ফাইলেই (require নেই) — helper ফাংশন, আমদানি নয় |
+| ধাপ ৪ | ২০২৬-১২-০২ ১৬:০৩ | যাচাই মাত্র — `README.md`, `STATUS.md`, `document/phase/STEP-4-FINAL-VERIFICATION.md` | — (নতুন কোড নয়) |
+
+## §৩ GitHub stale পাথ — GitHub-এ আছে, লোকালে নেই (২৮৫ ফাইল)
+
+গোনা হয়েছে ২০২৬-১২-০৩-এ, head `6f78adda`-তে: GitHub-এর পুরো ট্রি হেঁটে (৮৩১ এন্ট্রি — ৭১১ ফাইল, ১২০ ডিরেক্টরি) লোকাল ট্রির (৪২৭ ফাইল) সাথে মিলিয়ে। লোকাল clean — রুটে ডকুমেন্ট শুধু `README.md`। নিচের ২৮৫টা শুধু GitHub-এ আছে — push-files টুল মুছতে পারে না বলে পুরনো কপি রয়ে গেছে।
+
+**মোট: ২৮৫ = রুট ৫৫ + `document/` ৪৮ + `work/` ১২১ + `phase-a..k` ৫৪ + `runbooks/` ৭। `modules/`-এ stale ০টা, অন্য কোনো kind-ফোল্ডারেও stale ০টা।**
+
+মোছা এখনো হয়নি — ভাইয়ার সিদ্ধান্তের অপেক্ষায়। `delete_file` এক ফাইলে এক কমিট + এক অনুমতি — ২৮৫টা একে একে মুছতে ২৮৫টা অনুমতি লাগবে; তাই মোছার রাস্তা (এক-এক করে, নাকি অন্য কোনো উপায়) ভাইয়াই ঠিক করবেন। এই ধাপে GitHub থেকে কিছু মোছা হয়নি।
+
+### রুট — ৫৫টা ফাইল
+
+পুরনো ডক (রুটে ছড়িয়ে ছিল — ধাপ ১-এ `document/`-এ গেছে) + পুরনো রুট কোড (cleanup-এ kind-ফোল্ডারে গেছে):
+
+- `CHECKLIST-ADAPTER.md`, `CHECKLIST-IMPLEMENTATION-RUN.md`, `CHECKLIST-ZOMBIEBD-TOP-TO-BOTTOM.md`, `CHECKLIST.md`, `ETHICS-MODULE-SPEC.md`, `PLAN-V2-ARCHITECTURE.md`, `PUZZLE-NOTES.md`, `RESEARCH-BD-AGENT-MARKET.md`, `RUNBOOK.md`, `STATUS.md`, `TEST-PLAN.md`
+- `PHASE-A-STEP-1-ETHICS-EXTRACTION.md`, `PHASE-A-STEP-2-DOMAIN-METADATA.md`, `PHASE-A-STEP-3-BOOTSTRAP-SEED.md`, `PHASE-B-STEP-1-MODEL-COMPONENT.md`, `PHASE-B-STEP-2-MODEL-SEED.md`, `PHASE-B-STEP-3-PROVIDER-MIRROR.md`, `PHASE-B-STEP-4-BOOT-WIRING.md`, `PHASE-B-STEP-5-MODEL-MASKING.md`, `PHASE-C-STEP-1-TOOL-DISPATCHER.md`, `PHASE-D-STEP-1-MISSION-ROUTER.md`, `PHASE-D-STEP-2-MISSION-EXECUTOR.md`, `PHASE-E-STEP-1-WEB-INTERPRETER.md`, `PHASE-E-STEP-2-WORKING-DIR.md`, `PHASE-F-SKILLS.md`, `PHASE-G-COMPILER.md`, `PHASE-H-CLIENT-TRUST.md`, `PHASE-I-PATHS.md`, `PHASE-J-PLANNING.md`, `PHASE-K-BUILD.md`
+- `STEP-01-REAL-FLOW.md`, `STEP-02-BUILD-NETWORK.md`, `STEP-03-PERSONA-PROVIDER.md`, `STEP-04-MEMORY.md`, `STEP-05-DATABASE.md`, `STEP-06-TOOLS-SYLLABUS.md`, `STEP-07-HARDCODED-DUPLICATES.md`, `STEP-08-SECURITY-OUTCOME.md`, `STEP-09-API-DUPLICATES.md`, `STEP-10-MODULES-VS-API.md`, `STEP-11-PORT-SSOT.md`, `STEP-12-MODEL-AGENT-RESOLUTION.md`, `STEP-13-BEHAVIOR-DUPLICATES.md`, `STEP-14-DEAD-IMPORTS.md`, `STEP-15-MCP-SHAPES-DB.md`
+- `cdp-pipe.js`, `domain-config.js`, `external-mcp.js`, `hidden-chars-report.md`, `install.sh`, `integrations.js`, `local-llm-bridge.js`, `mcp-client.js`, `mcp-stdio-client.js`, `note-store.js`
+
+(রুটে GitHub-এ মোট ৬৩ ফাইল — ৫৫ stale + ৮ live: `README.md`, `.env.example`, `.gitignore`, `package.json`, `identity.json`, `api.js`, `start.js`, `start.sh`।)
+
+### `document/` — ৪৮টা ফাইল
+
+পুরনো ডক পাথ (rename/reorg-এর আগের জায়গা):
+
+- `document/phase-a/` (৫টা): `CONTEXT-BUDGET.md`, `ETHICS-MODULE-SPEC.md`, `PHASE-A-STEP-1-ETHICS-EXTRACTION.md`, `PHASE-A-STEP-2-DOMAIN-METADATA.md`, `PHASE-A-STEP-3-BOOTSTRAP-SEED.md`
+- `document/phase-b/` (৫টা): `PHASE-B-STEP-1-MODEL-COMPONENT.md`, `PHASE-B-STEP-2-MODEL-SEED.md`, `PHASE-B-STEP-3-PROVIDER-MIRROR.md`, `PHASE-B-STEP-4-BOOT-WIRING.md`, `PHASE-B-STEP-5-MODEL-MASKING.md`
+- `document/phase-c/` (১টা): `PHASE-C-STEP-1-TOOL-DISPATCHER.md`
+- `document/phase-d/` (২টা): `PHASE-D-STEP-1-MISSION-ROUTER.md`, `PHASE-D-STEP-2-MISSION-EXECUTOR.md`
+- `document/phase-e/` (২টা): `PHASE-E-STEP-1-WEB-INTERPRETER.md`, `PHASE-E-STEP-2-WORKING-DIR.md`
+- `document/phase-f/` (১টা): `PHASE-F-SKILLS.md`
+- `document/phase-g/` (১টা): `PHASE-G-COMPILER.md`
+- `document/phase-h/` (১টা): `PHASE-H-CLIENT-TRUST.md`
+- `document/phase-i/` (১টা): `PHASE-I-PATHS.md`
+- `document/phase-j/` (১টা): `PHASE-J-PLANNING.md`
+- `document/phase-k/` (১টা): `PHASE-K-BUILD.md`
+- `document/phase-l/` (১টা): `PHASE-L-TOOL-LOOP.md`
+- `document/phase-m/` (১টা): `PHASE-M-AUTH.md`
+- `document/phase-n/` (১টা): `PHASE-N-PROVIDER-HEALTH.md`
+- `document/phase-o/` (১টা): `PHASE-O-API-INTEGRATION.md`
+- `document/api-integration/PHASE-O-API-INTEGRATION.md` (১টা)
+- `document/auth/PHASE-M-AUTH.md` (১টা)
+- `document/build/PHASE-K-BUILD.md` (১টা)
+- `document/client-trust/PHASE-H-CLIENT-TRUST.md` (১টা)
+- `document/compiler/PHASE-G-COMPILER.md` (১টা)
+- `document/foundation/` (৩টা): `PHASE-A-STEP-1-ETHICS-EXTRACTION.md`, `PHASE-A-STEP-2-DOMAIN-METADATA.md`, `PHASE-A-STEP-3-BOOTSTRAP-SEED.md`
+- `document/mission/` (২টা): `PHASE-D-STEP-1-MISSION-ROUTER.md`, `PHASE-D-STEP-2-MISSION-EXECUTOR.md`
+- `document/models/` (৫টা): `PHASE-B-STEP-1-MODEL-COMPONENT.md`, `PHASE-B-STEP-2-MODEL-SEED.md`, `PHASE-B-STEP-3-PROVIDER-MIRROR.md`, `PHASE-B-STEP-4-BOOT-WIRING.md`, `PHASE-B-STEP-5-MODEL-MASKING.md`
+- `document/paths/PHASE-I-PATHS.md` (১টা)
+- `document/planning/PHASE-J-PLANNING.md` (১টা)
+- `document/provider-health/PHASE-N-PROVIDER-HEALTH.md` (১টা)
+- `document/skills/PHASE-F-SKILLS.md` (১টা)
+- `document/tool-dispatcher/PHASE-C-STEP-1-TOOL-DISPATCHER.md` (১টা)
+- `document/tool-loop/PHASE-L-TOOL-LOOP.md` (১টা)
+- `document/web/` (২টা): `PHASE-E-STEP-1-WEB-INTERPRETER.md`, `PHASE-E-STEP-2-WORKING-DIR.md`
+
+### `work/` — ১২১টা ফাইল (সব সাবডিরেক্টরিতে; টপ-লেভেলে ০টা)
+
+`work/` ফোল্ডারটাই ধাপ ২-এ মুছে গেছে (মডিউল kind-ফোল্ডারে গেছে) — GitHub-এ পুরো কপি রয়ে গেছে:
+
+| সাবডিরেক্টরি | ফাইল | সাবডিরেক্টরি | ফাইল |
+|---|---|---|---|
+| `work/api-integration/` | ১ | `work/phase-a/` (personas সহ) | ১৪ |
+| `work/auth/` | ২ | `work/phase-b/` | ১০ |
+| `work/build/` | ৩ | `work/phase-c/` | ৫ |
+| `work/client-trust/` | ৩ | `work/phase-d/` | ৪ |
+| `work/compiler/` | ৩ | `work/phase-e/` | ৫ |
+| `work/foundation/` (personas সহ) | ১৩ | `work/phase-f/` | ২ |
+| `work/mission/` | ৪ | `work/phase-g/` | ৩ |
+| `work/models/` | ১০ | `work/phase-h/` | ৩ |
+| `work/paths/` | ৩ | `work/phase-i/` | ৩ |
+| `work/planning/` | ২ | `work/phase-j/` | ২ |
+| `work/provider-health/` | ২ | `work/phase-k/` | ৩ |
+| `work/skills/` | ২ | `work/phase-l/` | ২ |
+| `work/tool-dispatcher/` | ৫ | `work/phase-m/` | ২ |
+| `work/tool-loop/` | ২ | `work/phase-n/` | ২ |
+| `work/web/` | ৫ | `work/phase-o/` | ১ |
+
+### `phase-a..k` (রুট) — ৫৪টা ফাইল
+
+মডিউলের নামে rename-এর আগের ফোল্ডার (`work/phase-a..o` → মডিউল নামে — ওই rename-এর আগের কপি):
+
+| ফোল্ডার | ফাইল | ফোল্ডার | ফাইল |
+|---|---|---|---|
+| `phase-a/` (personas সহ) | ১৪ | `phase-g/` | ৩ |
+| `phase-b/` | ১০ | `phase-h/` | ৩ |
+| `phase-c/` | ৫ | `phase-i/` | ৩ |
+| `phase-d/` | ৪ | `phase-j/` | ২ |
+| `phase-e/` | ৫ | `phase-k/` | ৩ |
+| `phase-f/` | ২ | | |
+
+### `runbooks/` — ৭টা ফাইল
+
+`RB-01-api-monolith.md`, `RB-02-provider-binding.md`, `RB-03-tool-count.md`, `RB-04-mission-multiagent.md`, `RB-05-tests.md`, `RB-06-security-p0.md`, `RB-07-streaming-writefile.md` — আসলগুলো এখন `document/runbooks/`-এ।
+
+### উল্টো দিক — লোকালে আছে, GitHub-এ নেই (১টা)
+
+- `skills/skills.db` — binary SQLite ফাইল (স্কিল ডেটাবেস)। push-files শুধু UTF-8 ফাইল পুশ করে, binary যায় না — তাই কখনো GitHub-এ ওঠেনি। এটা সোর্স নয়, রানটাইমে তৈরি ডেটা।

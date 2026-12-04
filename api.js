@@ -111,6 +111,8 @@ const { createUsageTracker } = require("./modules/usage-tracking/usage-tracking"
 const { createContextPack } = require("./modules/context-pack/context-pack");
 // Phase S: real web search (P1 gap #46) — DuckDuckGo HTML, no API key.
 const { createWebSearch } = require("./modules/web-search/web-search");
+// Phase U: WebSocket transport (P1 gap #71) — RFC 6455, zero-dependency.
+const { createWebSocketUpgradeHandler } = require("./transport/websocket");
 const { compactSystemInfo } = require("./lib/system-info");
 const { getIdentity } = require("./modules/system-identity");
 const { getDomainConfig, detectDomain } = require("./lib/domain-config");
@@ -408,6 +410,25 @@ async function resolveContextCtx(body, user) {
   if (!projectDir) return null;
   if (!sessionId) sessionId = (userId || "anonymous") + ":" + (slug || "default");
   return { projectDir, sessionId, slug };
+}
+
+// Phase U: the working dir bound to one WebSocket connection (the #132
+// lesson — never a global working dir). The upgrade query `?project=<slug>`
+// first, else the authed user's latest registry session with a working
+// dir, else null (only get_working_dir needs it; chat runs without one).
+async function resolveWsWorkingDir(user, slug) {
+  if (slug) {
+    const dir = await resolveProjectDir(slug);
+    if (dir) return dir;
+  }
+  const userId = user && user.id ? user.id : "";
+  if (userId && state.sessions) {
+    const mine = state.sessions.readSessions()
+      .filter((s) => s.client_id === userId && s.metadata && typeof s.metadata.working_dir === "string" && s.metadata.working_dir)
+      .sort((a, b) => String(b.created_at || "") > String(a.created_at || "") ? 1 : -1);
+    if (mine.length) return mine[0].metadata.working_dir;
+  }
+  return null;
 }
 
 // Phase R: the system prompt for a provider call — the persona, plus the
@@ -925,6 +946,85 @@ async function handleChatStream(body, res, usageCtx, contextCtx) {
   res.end();
 }
 
+// Phase U: one MCP tool call over WebSocket. Only safe tools run here:
+// the loop builtins (get_time, calculate), get_working_dir (the bound
+// dir's basename, never an absolute path), and connected external MCP
+// servers by name. Everything else — read_file, write_file, terminal,
+// exec, db_query, env_get — is unknown-tool: fail-closed. A tool the
+// admin disabled (Phase Q) is tool-disabled. Returns {content} or
+// {error}; never throws.
+async function executeWsMcpTool(workingDir, tool, args) {
+  const a = args && typeof args === "object" && !Array.isArray(args) ? args : {};
+  if (tool === "get_working_dir") {
+    if (!workingDir) return { error: "no-working-dir" };
+    return { content: [{ type: "text", text: path.basename(workingDir) }] };
+  }
+  const builtin = BUILTIN_TOOLS.find((t) => t.name === tool);
+  if (builtin) {
+    if (state.usage && !state.usage.isToolEnabled(tool)) return { error: "tool-disabled" };
+    const session = createSession({ tools: [builtin], surface: "ws-mcp" });
+    const checked = dispatch(session, { name: tool, args: a });
+    if (!checked.ok) return { error: checked.reason || "tool-failed" };
+    const executed = await createBuiltinExecutor().execute(checked.call);
+    if (!executed.ok) return { error: executed.reason || "tool-failed" };
+    const text =
+      typeof executed.result === "string" ? executed.result : JSON.stringify(executed.result);
+    return { content: [{ type: "text", text }] };
+  }
+  if (state.mcp) {
+    const tools = state.mcp.getAllExternalTools();
+    const hit = tools.find((t) => t.name === tool || t.fullName === tool);
+    if (hit) {
+      const r = await state.mcp.callExternalTool(hit.serverName, hit.name, a);
+      if (r && Array.isArray(r.content)) return { content: r.content };
+      return { error: "tool-failed" };
+    }
+  }
+  return { error: "unknown-tool" };
+}
+
+// Phase U: one chat message over WebSocket. Mirrors handleChatStream:
+// route + tool loop + callModelStream, deltas as they arrive (already
+// holdback-sanitized by the provider layer), final answer sanitized.
+// Returns {ok, answer, agentId, model, verification} or {ok:false, error}.
+async function streamWsChat(msg, user, onDelta) {
+  const text =
+    typeof msg.message === "string"
+      ? msg.message
+      : typeof msg.content === "string"
+        ? msg.content
+        : "";
+  const body = {
+    messages: [{ role: "user", content: text }],
+    agentId: typeof msg.agent_id === "string" ? msg.agent_id : undefined,
+  };
+  const contextCtx = await resolveContextCtx(
+    { project: typeof msg.project === "string" ? msg.project : undefined },
+    user,
+  );
+  const usageCtx = { route: "ws-chat", userId: user && user.id ? user.id : "" };
+  if (state.usage) state.usage.recordSessionTouch(usageCtx.userId, "ws-chat");
+  if (state.contextPack) state.contextPack.updateClientHeartbeat(usageCtx.userId, user ? user.name : "");
+  let alias = null;
+  const out = await runChatLoop(body, (agentId, counter) => {
+    alias = agentAlias(agentId);
+    return async (msgs, tools) => {
+      const r = await callModelStream(agentId, msgs, counter, tools, (token) => {
+        try {
+          onDelta(token);
+        } catch (_) {}
+      }, { usage: usageCtx, context: contextCtx });
+      return { ok: r.ok, content: r.answer || "", tool_calls: r.tool_calls || null, error: r.reason };
+    };
+  }, usageCtx, contextCtx).catch((e) => ({ ok: false, error: "provider-failed", _thrown: e }));
+  if (!out.ok) return { ok: false, error: out.error || "chat-failed" };
+  const input = lastUserInput(body.messages);
+  const answer = sanitizeAnswer(out.answer);
+  saveAgentTurn(out.agentId, contextCtx, input, answer);
+  const verification = verifySingle(answer, input, realModelNames());
+  return { ok: true, answer, agentId: out.agentId, model: alias, verification };
+}
+
 // The web interpreter's chat delegate (Phase P): one model call with the
 // interpreter's messages (its system prompt is already built in, so no
 // persona is prepended — opts.systemPrompt === null). Throws the
@@ -1164,6 +1264,7 @@ function createServer() {
             "GET /api/mcp-clients", "GET /api/mcp-remote", "GET /api/mcp-external",
             "GET /api/admin/mcp-connections", "GET /api/config", "POST /api/config", "GET /api/verify-session",
             "POST /api/mcp-remote/add", "POST /api/mcp-remote/remove",
+            "WebSocket / and /ws (upgrade, auth required)",
           ],
         });
         return;
@@ -2061,6 +2162,14 @@ async function main() {
     throw new Error("invalid PORT: " + process.env.PORT);
   }
   const server = createServer();
+  // Phase U: WebSocket upgrade on the same HTTP server (auth first —
+  // an unauthenticated upgrade is rejected, never an anonymous session).
+  server.on("upgrade", createWebSocketUpgradeHandler({
+    authenticate: (headers) => state.auth.authenticate(headers),
+    resolveWorkingDir: (user, slug) => resolveWsWorkingDir(user, slug),
+    executeMcpTool: (workingDir, tool, args) => executeWsMcpTool(workingDir, tool, args),
+    streamChat: (msg, user, onDelta) => streamWsChat(msg, user, onDelta),
+  }));
   await new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(state.port, state.host, resolve);

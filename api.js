@@ -121,6 +121,7 @@ const { createContextPack } = require("./modules/context-pack/context-pack");
 const { createWebSearch } = require("./modules/web-search/web-search");
 const { createUserCache } = require("./modules/user-cache/user-cache");
 const { createGitRuntime } = require("./modules/git-runtime/git-runtime");
+const { createLockLog } = require("./modules/locks/locks");
 // Phase X: auto-setup (P2 gap #10) — .missionbarisal editor config.
 const { createAutoSetup } = require("./modules/auto-setup/auto-setup");
 // Phase Z: agent-call markers (P2 gap #39) — [CALL:agent-id] task [/CALL].
@@ -200,6 +201,7 @@ const state = {
   webSearch: null,   // web search adapter (Phase S: gap #46, DuckDuckGo HTML)
   userCache: null,   // cross-session user cache (Phase W: gap #7, files in CACHE_DIR)
   gitRuntime: null,  // git content sync (Phase AA: gap #45, admin-triggered only)
+  lockLog: null,     // lock log (Phase AC: gap #60, daily JSON files in LOCK_DIR)
   setup: null,       // Phase X auto-setup results (gap #10, .missionbarisal files)
   connectRequireApiKey: true, // Phase V (#132): read at boot from CONNECT_REQUIRE_API_KEY, default true
   providerAdmin: null, // Phase Y (#20): provider admin (save/test/sync/delete)
@@ -2505,6 +2507,12 @@ async function main() {
     paths.cacheDir = process.env.CACHE_DIR
       ? path.resolve(APP_ROOT, process.env.CACHE_DIR)
       : path.join(APP_ROOT, "cache");
+    // Phase AC (#60): the lock log dir — LOCK_DIR env wins, a relative
+    // value resolves against APP_ROOT, otherwise <dataDir>/locks (the
+    // old default: DATA_DIR/locks).
+    paths.lockDir = process.env.LOCK_DIR
+      ? path.resolve(APP_ROOT, process.env.LOCK_DIR)
+      : path.join(dataDir, "locks");
     paths.schemaPath = path.join(APP_ROOT, "lib", "foundation", "db-schema.sql");
     paths.agentsDir = path.join(APP_ROOT, "agent");
     paths.personasDir = path.join(APP_ROOT, "lib", "foundation", "personas");
@@ -2585,7 +2593,14 @@ async function main() {
     // The skills dir is the gateway's own skills/ under the app root
     // (where _instructions.md already lives).
     state.gitRuntime = createGitRuntime({ skillsDir: path.join(paths.appRoot, "skills") });
-    return "models.db ready + usage tables ready + context pack ready + web search ready + user cache ready + git runtime ready";
+    // Phase AC: the lock log (gap #60). The dir is created here so the
+    // log exists from the first request; stale threshold, max/day and
+    // retention come from the env SSOT (LOCK_STALE_MS /
+    // LOCK_MAX_PER_DAY / LOCK_RETAIN_DAYS). Writes are best-effort —
+    // a failed log write never breaks a request.
+    fs.mkdirSync(paths.lockDir, { recursive: true });
+    state.lockLog = createLockLog({ lockDir: paths.lockDir });
+    return "models.db ready + usage tables ready + context pack ready + web search ready + user cache ready + git runtime ready + lock log ready";
   });
 
   bootStep("seed", () => {
@@ -2666,7 +2681,13 @@ async function main() {
   // Nothing here touches the network or a provider — these are local
   // registries, stores and managers.
   bootStep("integrate", () => {
-    state.sessions = createSessionRegistry({ dataDir: paths.dataDir });
+    // Phase AC (#60): the session registry finally gets a real lock
+    // log instead of its default no-op — session creation is recorded
+    // in the daily lock files (gap #96 GET /api/locks stays open).
+    state.sessions = createSessionRegistry({
+      dataDir: paths.dataDir,
+      writeLockLog: (entry) => state.lockLog && state.lockLog.writeLockLog(entry),
+    });
     state.sessionStore = new SessionStore({ archiveDir: path.join(paths.dataDir, "sessions") });
     state.mcp = new MCPClientManager(() => {});
     const projectsRoot = path.join(paths.dataDir, "projects");

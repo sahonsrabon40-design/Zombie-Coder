@@ -4,7 +4,7 @@
 > আপডেট: ২০২৬-১২-০৪ (DESIGN-CONNECT-AUTH যোগ)। লোকাল রুট clean — ডকুমেন্ট শুধু `README.md`; GitHub-এর পুরনো কপি §৩-এ।
 > নিয়ম: পাথ যা আছে তাই লেখা। কোথাও "ডকে নেই" মানে সত্যিই ডকে নেই — অনুমান নয়। সংখ্যা সব গোনা (find/grep/GitHub listing দিয়ে)।
 
-## §১ ডকুমেন্ট (৮৩টা — এই INDEX.md সহ)
+## §১ ডকুমেন্ট (৮৪টা — এই INDEX.md সহ)
 
 ### document/ — গোড়া (১০টা)
 
@@ -49,7 +49,7 @@
 - `document/foundation/CONTEXT-BUDGET.md` — কনটেক্সট বাজেট — লেজার (ফেজ A ধাপ ২)
 - `document/foundation/ETHICS-MODULE-SPEC.md` — শেয়ার এথিক্স মডিউল — নকশা (ফেজ A)
 
-### document/phase/ — ফেজের ডক (৩৮টা)
+### document/phase/ — ফেজের ডক (৩৯টা)
 
 - `document/phase/PHASE-A-STEP-1-ETHICS-EXTRACTION.md` — ফেজ A ধাপ ১ — ৯ এজেন্টের এথিক্স বের করা (বিসমিল্লাহ)
 - `document/phase/PHASE-A-STEP-2-DOMAIN-METADATA.md` — ফেজ A ধাপ ২ — ডোমেইন মেটাডাটা + শেয়ার এথিক্স বাস্তবায়ন
@@ -87,6 +87,7 @@
 - `document/phase/PHASE-Z-AGENT-CALL.md` — ফেজ Z — Agent-Call Parsing (`[CALL:agent-id]` মার্কার — fail-closed পার্সার, রেজিস্ট্রি-শুধু এক্সিকিউটর, cap ৩ কল / ২ depth, টুল dispatcher + আসল টুল লুপ)
 - `document/phase/PHASE-AA-GIT-RUNTIME.md` — ফেজ AA — Git Runtime Download (`downloadFromGit()` + `POST /api/admin/git-sync` — fail-closed ডাউনলোড, SSRF গার্ড শেয়ার্ড, ডাউনলোড-আগে-লেখা-পরে; personas লেখা হয় না — UNVERIFIED)
 - `document/phase/PHASE-AB-EMOJI-STRIP.md` — ফেজ AB — Emoji Strip (`stripEmoji()` — pure, fail-closed; পুরনো mega-range বাগ ঠিক — CJK/Hangul অক্ষত; agent-call snippet + mission verifyCodeClaims ওয়্যার — diagnostic টেক্সট শুধু)
+- `document/phase/PHASE-AC-LOCKS.md` — ফেজ AC — Locks (লক লগ — `ensureLockDir()`/`writeLockLog()`/`readLockLogs()`/`getLockStats()` + `findStaleLocks()` — দৈনিক JSON ফাইল, stale-pending রিপোর্ট, ডুপ্লিকেট-pending refuse; সেশন-রেজিস্ট্রিতে ইনজেকশন)
 - `document/phase/STEP-3-LEAK-FIXES.md` — ধাপ ৩ — লিক ফিক্স (External-Origin Leak Fixes)
 - `document/phase/STEP-4-FINAL-VERIFICATION.md` — ধাপ ৪ — ফাইনাল ভেরিফিকেশন (পুনর্গঠন শেষ)
 
@@ -149,7 +150,7 @@
 | `skills/` (০ js) | স্কিল ডেটা (`404__Not_Found.md`, `_instructions.md`) + `skills.db` (binary — লোকাল-শুধু, §৩ দেখো) | ফেজ ডকে উল্লেখ নেই — স্কিল ডেটা, লোডার পড়ে (ডকুমেন্ট নয়) | — (js নেই) |
 | `scripts/` (১০ js) | ইনস্টলার/লঞ্চার/যাচাই স্ক্রিপ্ট (env-ensure, build, install, verify…) | ফেজ ডকে উল্লেখ নেই; ধাপ ২-এ `build.js`-র COPY_DIRS ঠিক হয়েছে (STATUS.md) | node:child_process/crypto/fs/https/os/path/sqlite + `lib/env` + `modules/data-prune.js`, `modules/edge-proxy` + `provider`, `provider/tools` |
 | `tools/` (৬ js) | চেকার/স্ক্যানার স্ক্রিপ্ট (hidden-chars, duplicates, ethics-extract…) + `tools/zombiebd/` (sanitizer, manifest, sync) | তৈরি: ফেজ A ধাপ ১ / শেষ বদল: ফেজ O | node:fs/path/sqlite + `tools/agent` |
-| `tests/` (১১০ js) | টেস্ট — ১৮টা `test-*.js` (গোনা স্যুটের অংশ; মোট ৪৯টা `test-*.js` রিপো-জুড়ে, ২,৩১৮ assert, ০ fail) + ৮৩টা `*-check.js` (join-যুগের লেগেসি চেক — অনেকগুলো thin `api.js`-এর সাথে মেলে না, গোনা স্যুটের বাইরে) + ১০টা অন্যান্য (e2e/smoke/helper/`.test.js`) — `test-app-root-check.js` দুই গ্রুপেই আছে, তাই যোগফল ১১১ দেখালেও ফাইল ১১০টা | তৈরি: ফেজ O (`test-api-integration.js`) / শেষ বদল: ফেজ AB | `api.js`, `provider/`, `lib/`, `modules/` + node:assert/fs/http/path/sqlite… (ফাইলভেদে আলাদা — উপরের ফোল্ডারগুলো দেখো) |
+| `tests/` (১১১ js) | টেস্ট — ১৯টা `test-*.js` (গোনা স্যুটের অংশ; মোট ৫১টা `test-*.js` রিপো-জুড়ে, ২,৪২৪ assert, ০ fail) + ৮৩টা `*-check.js` (join-যুগের লেগেসি চেক — অনেকগুলো thin `api.js`-এর সাথে মেলে না, গোনা স্যুটের বাইরে) + ১০টা অন্যান্য (e2e/smoke/helper/`.test.js`) — `test-app-root-check.js` দুই গ্রুপেই আছে, তাই যোগফল ১১২ দেখালেও ফাইল ১১১টা | তৈরি: ফেজ O (`test-api-integration.js`) / শেষ বদল: ফেজ AC | `api.js`, `provider/`, `lib/`, `modules/` + node:assert/fs/http/path/sqlite… (ফাইলভেদে আলাদা — উপরের ফোল্ডারগুলো দেখো) |
 
 **ধরা পড়া অসংগতি (ডকে সৎভাবে লেখা — ঠিক করা হয়নি, এই ধাপের কাজ নয়):**
 

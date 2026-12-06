@@ -65,6 +65,7 @@
 
 const { DEFAULTS } = require("../../lib/env");
 const { createToolLoop } = require("../tool-loop/tool-loop");
+const { stripEmoji } = require("../emoji-strip/emoji-strip");
 
 const OPEN_TAG = "[call:";
 const CLOSE_TAG = "[/call]";
@@ -87,7 +88,11 @@ function readPositiveInt(raw, fallback) {
 }
 
 function snippet(text, at) {
-  return String(text).slice(at, at + 60);
+  // Skipped-marker diagnostics quote model output, and they reach the
+  // client (agentCalls.skipped). Strip emoji here — the single funnel —
+  // so no diagnostic carries emoji; the model answer itself is never
+  // touched (see stripEmoji's boundary note).
+  return stripEmoji(String(text).slice(at, at + 60));
 }
 
 // Index just past the next close tag at or after `from`, or end of text.

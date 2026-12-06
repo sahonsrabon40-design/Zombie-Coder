@@ -7,6 +7,8 @@
 // the per-agent code-claim rules. The model is never the verifier of itself.
 "use strict";
 
+const { stripEmoji } = require("../emoji-strip/emoji-strip");
+
 const DEFAULT_BUDGET = {
   maxAgents: 4,
   maxDebateRounds: 1,
@@ -247,7 +249,7 @@ function verifyCodeClaims(content, realNames) {
   const lowerText = lower(text);
   for (const re of UNSUPPORTED_CLAIM_RES) {
     const m = lowerText.match(re);
-    if (m) issues.push('unsupported claim: "' + m[0] + '" — no test evidence provided');
+    if (m) issues.push(stripEmoji('unsupported claim: "' + m[0] + '" — no test evidence provided'));
   }
   if (involvesCode(text)) {
     if (!FILE_REF_RE.test(text)) issues.push("code claim without file reference — cannot verify");
@@ -257,7 +259,7 @@ function verifyCodeClaims(content, realNames) {
     issues.push("claims completion but no test evidence — add UNTESTED disclaimer or test proof");
   }
   const leaks = text.match(MODEL_LEAK_RE);
-  if (leaks) issues.push('model identity leak: "' + leaks[0] + '" — identities should be masked');
+  if (leaks) issues.push(stripEmoji('model identity leak: "' + leaks[0] + '" — identities should be masked'));
   // Real model names (from the served models table, passed by the caller).
   // The regex above only knows the well-known families (gpt/claude/gemini/
   // deepseek/llama/mistral), so a served name like gemma/qwen/nemotron

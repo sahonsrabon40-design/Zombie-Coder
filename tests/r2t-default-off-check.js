@@ -1,7 +1,17 @@
 #!/usr/bin/env node
 "use strict";
 
-/** R2T_DEFAULT_OFF_OK — row 1. */
+/** R2T_DEFAULT_OFF_OK — row 1.
+ *
+ * Phase AD (2026-12-06): R2T is DROPPED by the user's decision
+ * (user: "drop R2T") — the virtual model that ran OS commands from
+ * [[TOOL:exec]] markers is never built. These checks now assert the
+ * DROP, not a default-off gate: no R2T execution path in api.js, the
+ * .env.example pin stays (it is the only place the key survives), and
+ * the gap doc records the drop. Before the drop this file failed 2/4
+ * (api.js had no R2T code at all); the two api.js checks asserted code
+ * that must now never exist, so they were rewritten, not deleted.
+ */
 const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
@@ -15,11 +25,13 @@ function check(name, fn) {
 }
 function read(file) { return fs.readFileSync(path.join(ROOT, file), "utf8"); }
 
-check("api.js enables r2t only on the exact true string", () => {
+check("api.js has no R2T execution path (DROPPED 2026-12-06)", () => {
   const api = read("api.js");
-  assert.ok(/String\(process\.env\.R2T_ENABLED \|\| ""\)\.toLowerCase\(\) === "true"/.test(api), "exact true opt-in missing");
-  assert.ok(!/R2T_ENABLED\s*\|\|\s*"true"/.test(api), "default-on expression remains");
-  assert.ok(!/R2T_ENABLED\s*!==\s*"false"/.test(api), "default-on expression remains");
+  assert.ok(!api.includes("executeR2tRequest"), "r2t executor present");
+  assert.ok(!api.includes("basicR2tExecutor"), "r2t executor present");
+  assert.ok(!api.includes("R2T_ENABLED"), "r2t env gate present");
+  assert.ok(!api.includes("R2T_DISABLED"), "r2t disabled log present");
+  assert.ok(!/\[\[TOOL:exec\]\]/.test(api), "exec marker path present");
 });
 
 check(".env.example defaults to false and explains the shared-edge rule", () => {
@@ -29,10 +41,9 @@ check(".env.example defaults to false and explains the shared-edge rule", () => 
   assert.ok(/shared\s+edge/i.test(env), "shared-edge warning missing");
 });
 
-check("r2t disabled path is explicit and logged", () => {
-  const api = read("api.js");
-  assert.ok(api.includes('"R2T_DISABLED"'), "R2T_DISABLED log missing");
-  assert.ok(api.includes("r2t virtual model is off"), "operator hint missing");
+check("gap doc marks #61 R2T as DROPPED", () => {
+  const gap = read("document/FEATURE-GAP-CHECK.md");
+  assert.ok(/\| 61 \|.*\| DROPPED \|/.test(gap), "gap row #61 is not DROPPED");
 });
 
 check("live .env is not flipped on by this change", () => {

@@ -1,12 +1,12 @@
 # ইনডেক্স — Zombie-Coder (মাস্টার সূচি)
 
 > এক জায়গায় সবকিছু: ডকুমেন্ট (§১), মডিউল/প্যাচ রেজিস্ট্রি (§২), ফেজ টেবিল (§২-খ), GitHub-এর stale পাথ (§৩)।
-> আপডেট: ২০২৬-১২-০৪ (DESIGN-CONNECT-AUTH যোগ)। লোকাল রুট clean — ডকুমেন্ট শুধু `README.md`; GitHub-এর পুরনো কপি §৩-এ।
+> আপডেট: ২০২৬-১২-০৬ (ফেজ AD — CORS + R2T DROPPED; §১-এর গোনা ঠিক করা হয়েছে: হেডার ৮৪ বললেও লিস্টে ৮৮ আর ডিস্কে ৮৯ ছিল — `hidden-chars-report.md` লিস্টে ছিল না; এখন ৯০)। লোকাল রুট clean — ডকুমেন্ট শুধু `README.md`; GitHub-এর পুরনো কপি §৩-এ।
 > নিয়ম: পাথ যা আছে তাই লেখা। কোথাও "ডকে নেই" মানে সত্যিই ডকে নেই — অনুমান নয়। সংখ্যা সব গোনা (find/grep/GitHub listing দিয়ে)।
 
-## §১ ডকুমেন্ট (৮৪টা — এই INDEX.md সহ)
+## §১ ডকুমেন্ট (৯০টা — এই INDEX.md সহ)
 
-### document/ — গোড়া (১০টা)
+### document/ — গোড়া (১১টা)
 
 - `document/INDEX.md` — এই ফাইল — মাস্টার সূচি (ধাপ ৫)।
 - `document/DESIGN-CONNECT-AUTH.md` — ডিজাইন — POST /api/connect-এর অথ, গ্যাপ #132 (২০২৬-১২-০৪)।
@@ -18,6 +18,7 @@
 - `document/RUNBOOK.md` — Runbook — zombiebd অডিট
 - `document/STATUS.md` — Status
 - `document/TEST-PLAN.md` — Test Plan — সুনির্দিষ্ট বিষয়ই টেস্ট করবে
+- `document/hidden-chars-report.md` — hidden-chars চেকের রিপোর্ট (ফেজ AD-তে লিস্টে যোগ করা হয়েছে — ফাইল ডিস্কে ছিল, INDEX-এ ছিল না)
 
 ### document/audit/ — টপ-টু-বটম অডিট (১৬টা)
 
@@ -49,7 +50,7 @@
 - `document/foundation/CONTEXT-BUDGET.md` — কনটেক্সট বাজেট — লেজার (ফেজ A ধাপ ২)
 - `document/foundation/ETHICS-MODULE-SPEC.md` — শেয়ার এথিক্স মডিউল — নকশা (ফেজ A)
 
-### document/phase/ — ফেজের ডক (৩৯টা)
+### document/phase/ — ফেজের ডক (৪০টা)
 
 - `document/phase/PHASE-A-STEP-1-ETHICS-EXTRACTION.md` — ফেজ A ধাপ ১ — ৯ এজেন্টের এথিক্স বের করা (বিসমিল্লাহ)
 - `document/phase/PHASE-A-STEP-2-DOMAIN-METADATA.md` — ফেজ A ধাপ ২ — ডোমেইন মেটাডাটা + শেয়ার এথিক্স বাস্তবায়ন
@@ -88,6 +89,7 @@
 - `document/phase/PHASE-AA-GIT-RUNTIME.md` — ফেজ AA — Git Runtime Download (`downloadFromGit()` + `POST /api/admin/git-sync` — fail-closed ডাউনলোড, SSRF গার্ড শেয়ার্ড, ডাউনলোড-আগে-লেখা-পরে; personas লেখা হয় না — UNVERIFIED)
 - `document/phase/PHASE-AB-EMOJI-STRIP.md` — ফেজ AB — Emoji Strip (`stripEmoji()` — pure, fail-closed; পুরনো mega-range বাগ ঠিক — CJK/Hangul অক্ষত; agent-call snippet + mission verifyCodeClaims ওয়্যার — diagnostic টেক্সট শুধু)
 - `document/phase/PHASE-AC-LOCKS.md` — ফেজ AC — Locks (লক লগ — `ensureLockDir()`/`writeLockLog()`/`readLockLogs()`/`getLockStats()` + `findStaleLocks()` — দৈনিক JSON ফাইল, stale-pending রিপোর্ট, ডুপ্লিকেট-pending refuse; সেশন-রেজিস্ট্রিতে ইনজেকশন)
+- `document/phase/PHASE-AD-CORS.md` — ফেজ AD — CORS + origin allowlist (`createCors` — `isOriginAllowed`/`getCorsOrigin`/`mcpOriginGate`/`parseAllowedOrigins` — explicit allowlist, `*` কখনো নয়, loopback self-origin নিয়ম, preflight fail-closed; `CORS_ALLOWED_ORIGINS` SSOT; #৬১ R2T ভাইয়ার সিদ্ধান্তে DROPPED)
 - `document/phase/STEP-3-LEAK-FIXES.md` — ধাপ ৩ — লিক ফিক্স (External-Origin Leak Fixes)
 - `document/phase/STEP-4-FINAL-VERIFICATION.md` — ধাপ ৪ — ফাইনাল ভেরিফিকেশন (পুনর্গঠন শেষ)
 
@@ -128,7 +130,7 @@
 
 - `api.js` (২,১৯০ লাইন) — পাতলা এন্ট্রি: বুট + রুট + ওয়্যারিং। require ৪৬টা (৪৫ ইউনিক — ১টা dynamic `agent/<id>`): `agent/index`, `external-mcp/external-mcp`, `external-mcp/mcp-client`, `lib/domain-config`, `lib/env`, `lib/note-store`, `lib/session-registry`, `lib/system-info`, `modules/agents`, `modules/anti-dote`, `modules/auth/auth`, `modules/client-trust/client-trust`, `modules/config`, `modules/context-pack/context-pack`, `modules/mission/mission-executor`, `modules/mission/mission-router`, `modules/project-memory`, `modules/sessions`, `modules/syllabus`, `modules/system-identity`, `modules/tool-dispatcher/tool-dispatcher`, `modules/tool-loop/tool-loop`, `modules/usage-tracking/usage-tracking`, `modules/web-search/web-search`, `modules/web/node-fs-seam`, `modules/web/web-interpreter`, `modules/web/working-dir`, `modules/workspace`, `modules/workspace-adapter`, `normalizer/index`, `package.json`, `provider/custom`, `provider/index`, `provider/models/boot-wiring`, `provider/models/model-mask`, `provider/models/model-registry`, `provider/models/models-seed`, `provider/provider-health/provider-health`, `tools/zombiebd/tools-manifest`, `transport/websocket`, `fs`, `http`, `node:sqlite`, `path`।
 - `start.js` / `start.sh` — লঞ্চার (এন্ট্রি; start.js রুট ধরে নিয়ে লেখা — সরাতে ভাইয়ার সায় লাগবে)।
-- `.env.example` (১৯০ লাইন, ১৫১ key — ধাপ ৫-এ ৩৩৪ থেকে ট্রিম; সব active KEY=value লাইন আগের মতোই, একই ক্রমে) — `cp .env.example .env`, তারপর key বসাও। `.env` কখনো কমিট হয় না।
+- `.env.example` (১৯৯ লাইন, ১৬০ key — ধাপ ৫-এ ৩৩৪ থেকে ট্রিম; সব active KEY=value লাইন আগের মতোই, একই ক্রমে; ফেজ AD-তে `CORS_ALLOWED_ORIGINS` যোগ) — `cp .env.example .env`, তারপর key বসাও। `.env` কখনো কমিট হয় না।
 - `identity.json` — পরিচয় (ZombieCoder, v3.2.1, owner Sahon Srabon) — ফেজ O-তে নতুন বানানো।
 - `package.json` — নাম/ভার্সন/স্ক্রিপ্ট (Node ≥ 24, zero-dependency)।
 
@@ -150,7 +152,7 @@
 | `skills/` (০ js) | স্কিল ডেটা (`404__Not_Found.md`, `_instructions.md`) + `skills.db` (binary — লোকাল-শুধু, §৩ দেখো) | ফেজ ডকে উল্লেখ নেই — স্কিল ডেটা, লোডার পড়ে (ডকুমেন্ট নয়) | — (js নেই) |
 | `scripts/` (১০ js) | ইনস্টলার/লঞ্চার/যাচাই স্ক্রিপ্ট (env-ensure, build, install, verify…) | ফেজ ডকে উল্লেখ নেই; ধাপ ২-এ `build.js`-র COPY_DIRS ঠিক হয়েছে (STATUS.md) | node:child_process/crypto/fs/https/os/path/sqlite + `lib/env` + `modules/data-prune.js`, `modules/edge-proxy` + `provider`, `provider/tools` |
 | `tools/` (৬ js) | চেকার/স্ক্যানার স্ক্রিপ্ট (hidden-chars, duplicates, ethics-extract…) + `tools/zombiebd/` (sanitizer, manifest, sync) | তৈরি: ফেজ A ধাপ ১ / শেষ বদল: ফেজ O | node:fs/path/sqlite + `tools/agent` |
-| `tests/` (১১১ js) | টেস্ট — ১৯টা `test-*.js` (গোনা স্যুটের অংশ; মোট ৫১টা `test-*.js` রিপো-জুড়ে, ২,৪২৪ assert, ০ fail) + ৮৩টা `*-check.js` (join-যুগের লেগেসি চেক — অনেকগুলো thin `api.js`-এর সাথে মেলে না, গোনা স্যুটের বাইরে) + ১০টা অন্যান্য (e2e/smoke/helper/`.test.js`) — `test-app-root-check.js` দুই গ্রুপেই আছে, তাই যোগফল ১১২ দেখালেও ফাইল ১১১টা | তৈরি: ফেজ O (`test-api-integration.js`) / শেষ বদল: ফেজ AC | `api.js`, `provider/`, `lib/`, `modules/` + node:assert/fs/http/path/sqlite… (ফাইলভেদে আলাদা — উপরের ফোল্ডারগুলো দেখো) |
+| `tests/` (১১২ js) | টেস্ট — ২০টা `test-*.js` (গোনা স্যুটের অংশ; মোট ৫৩টা `test-*.js` রিপো-জুড়ে, ২,৫১৪ assert, ০ fail) + ৮৩টা `*-check.js` (join-যুগের লেগেসি চেক — অনেকগুলো thin `api.js`-এর সাথে মেলে না, গোনা স্যুটের বাইরে) + ১০টা অন্যান্য (e2e/smoke/helper/`.test.js`) — `test-app-root-check.js` দুই গ্রুপেই আছে, তাই যোগফল ১১৩ দেখালেও ফাইল ১১২টা | তৈরি: ফেজ O (`test-api-integration.js`) / শেষ বদল: ফেজ AD | `api.js`, `provider/`, `lib/`, `modules/` + node:assert/fs/http/path/sqlite… (ফাইলভেদে আলাদা — উপরের ফোল্ডারগুলো দেখো) |
 
 **ধরা পড়া অসংগতি (ডকে সৎভাবে লেখা — ঠিক করা হয়নি, এই ধাপের কাজ নয়):**
 

@@ -122,6 +122,8 @@ const { createWebSearch } = require("./modules/web-search/web-search");
 const { createUserCache } = require("./modules/user-cache/user-cache");
 const { createGitRuntime } = require("./modules/git-runtime/git-runtime");
 const { createLockLog } = require("./modules/locks/locks");
+// Phase AD: narrow CORS (P2 gap #62) — explicit origin allowlist.
+const { createCors } = require("./modules/cors/cors");
 // Phase X: auto-setup (P2 gap #10) — .missionbarisal editor config.
 const { createAutoSetup } = require("./modules/auto-setup/auto-setup");
 // Phase Z: agent-call markers (P2 gap #39) — [CALL:agent-id] task [/CALL].
@@ -202,12 +204,18 @@ const state = {
   userCache: null,   // cross-session user cache (Phase W: gap #7, files in CACHE_DIR)
   gitRuntime: null,  // git content sync (Phase AA: gap #45, admin-triggered only)
   lockLog: null,     // lock log (Phase AC: gap #60, daily JSON files in LOCK_DIR)
+  cors: null,        // CORS origin allowlist (Phase AD: gap #62, explicit allowlist + loopback self-origin)
   setup: null,       // Phase X auto-setup results (gap #10, .missionbarisal files)
   connectRequireApiKey: true, // Phase V (#132): read at boot from CONNECT_REQUIRE_API_KEY, default true
   providerAdmin: null, // Phase Y (#20): provider admin (save/test/sync/delete)
   identity: null,      // loaded identity.json (GET /identity; null = missing)
   startedAt: "",
 };
+
+// Phase AD (#62): fail-closed CORS default — used when the server is
+// created without a boot (tests, embeds). Empty allowlist = deny all
+// non-loopback cross-origin requests.
+const DEFAULT_CORS = createCors({ allowedOrigins: "", appUrl: "" });
 
 function loadPersonas(personasDir) {
   const pool = [];
@@ -1550,6 +1558,35 @@ function createServer() {
   return http.createServer((req, res) => {
     (async () => {
       const url = new URL(req.url || "/", "http://127.0.0.1");
+      // Phase AD (#62): narrow CORS — an explicit origin allowlist, never
+      // "*" and never reflect-any-origin. Auth is the boundary, not Origin:
+      // an allowed origin still needs a key/session (the 401 below). The
+      // preflight (OPTIONS) carries no auth by design, so it is answered
+      // here, before the auth check — the real request is still gated.
+      // Vary: Origin is always set; a refused origin gets no CORS header
+      // at all (and a server-side WARN), never an error that leaks config.
+      // No Access-Control-Allow-Credentials: auth here is header-based,
+      // no cookie auth is wired. This runs before every route, so JSON
+      // (sendJson), SSE and 401 responses all carry the same headers.
+      const cors = state.cors || DEFAULT_CORS;
+      const reqOrigin = req.headers.origin;
+      const corsOrigin = reqOrigin ? cors.getCorsOrigin(reqOrigin, req) : "";
+      res.setHeader("Vary", "Origin");
+      if (corsOrigin) {
+        res.setHeader("Access-Control-Allow-Origin", corsOrigin);
+      } else if (reqOrigin) {
+        cors.logRefused(req, "cors");
+      }
+      if (req.method === "OPTIONS") {
+        if (corsOrigin) {
+          res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS, PUT, DELETE");
+          res.setHeader("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization, X-Session-Id, X-Verify-Token, X-Working-Dir, X-File-Name, X-Admin-Token, X-Api-Key");
+          res.setHeader("Access-Control-Max-Age", "86400");
+        }
+        res.writeHead(204);
+        res.end();
+        return;
+      }
       // Public: liveness + discovery + the route that issues a session.
       // Everything else needs a Bearer session token or an x-api-key
       // header (Phase M). /api/admin/* additionally needs role "admin".
@@ -2661,6 +2698,33 @@ async function main() {
     }
     state.connectRequireApiKey = parseConnectRequireApiKey(raw);
     return "CONNECT_REQUIRE_API_KEY=" + state.connectRequireApiKey;
+  });
+
+  // Phase AD (#62): CORS origin allowlist — read once, at boot, from
+  // the server-side env (DB-then-env convention, same as connect).
+  // Empty = deny all non-loopback cross-origin requests. A "*" entry is
+  // refused, never honored — the refused entries are warned about and
+  // the server still boots with the safe subset.
+  bootStep("cors", () => {
+    let raw = "";
+    let appUrl = "";
+    try {
+      raw = resolveSetting("CORS_ALLOWED_ORIGINS", { db: state.db, allowEmpty: true }).value;
+    } catch (_) {
+      raw = "";
+    }
+    try {
+      appUrl = resolveSetting("APP_URL", { db: state.db, allowEmpty: true }).value;
+    } catch (_) {
+      appUrl = "";
+    }
+    state.cors = createCors({ allowedOrigins: raw, appUrl });
+    if (state.cors.refused.length) {
+      console.warn("[CORS] refused allowlist entries (never honored): " + state.cors.refused.join(", "));
+    }
+    return "cors allowlist ready (" + state.cors.allowed.length + " origins" +
+      (state.cors.appOrigin ? " + app url" : "") +
+      (state.cors.refused.length ? ", " + state.cors.refused.length + " refused" : "") + ")";
   });
 
   bootStep("health", () => {

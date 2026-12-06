@@ -120,6 +120,7 @@ const { createContextPack } = require("./modules/context-pack/context-pack");
 // Phase S: real web search (P1 gap #46) — DuckDuckGo HTML, no API key.
 const { createWebSearch } = require("./modules/web-search/web-search");
 const { createUserCache } = require("./modules/user-cache/user-cache");
+const { createGitRuntime } = require("./modules/git-runtime/git-runtime");
 // Phase X: auto-setup (P2 gap #10) — .missionbarisal editor config.
 const { createAutoSetup } = require("./modules/auto-setup/auto-setup");
 // Phase Z: agent-call markers (P2 gap #39) — [CALL:agent-id] task [/CALL].
@@ -198,6 +199,7 @@ const state = {
   contextPack: null, // context pack (Phase R: SSOT + syllabus + agent memory + clients)
   webSearch: null,   // web search adapter (Phase S: gap #46, DuckDuckGo HTML)
   userCache: null,   // cross-session user cache (Phase W: gap #7, files in CACHE_DIR)
+  gitRuntime: null,  // git content sync (Phase AA: gap #45, admin-triggered only)
   setup: null,       // Phase X auto-setup results (gap #10, .missionbarisal files)
   connectRequireApiKey: true, // Phase V (#132): read at boot from CONNECT_REQUIRE_API_KEY, default true
   providerAdmin: null, // Phase Y (#20): provider admin (save/test/sync/delete)
@@ -1527,6 +1529,21 @@ function sendJson(res, status, obj) {
   res.end(body);
 }
 
+// Phase AA: git-sync failures that are the operator's config (or a
+// request the server cannot fulfil), not the remote's fault — those
+// answer 400. Every other sync failure is the remote's fault and
+// answers 502. The module never returns a URL or a path, so neither
+// status can leak one.
+const GIT_SYNC_CONFIG_REASONS = new Set([
+  "no-url-configured",
+  "nothing-selected",
+  "invalid-url",
+  "invalid-url-scheme",
+  "private-url-rejected",
+  "unresolvable-host",
+  "personas-remote-unsupported",
+]);
+
 function createServer() {
   return http.createServer((req, res) => {
     (async () => {
@@ -1595,6 +1612,7 @@ function createServer() {
             "POST /api/connect",
             "GET /api/admin/mcp-connections", "GET /api/config", "POST /api/config", "GET /api/verify-session",
             "POST /api/mcp-remote/add", "POST /api/mcp-remote/remove",
+            "POST /api/admin/git-sync",
             "WebSocket / and /ws (upgrade, auth required)",
           ],
         });
@@ -2214,6 +2232,42 @@ function createServer() {
         sendJson(res, 200, { ok: true, servers: out.servers });
         return;
       }
+      // ── Phase AA: git runtime sync (gap #45, admin-only). The body
+      // selects what to sync; anything else is a 400. URLs come from
+      // the env (GIT_*_URL) — never from the body, so a caller cannot
+      // point the server at an arbitrary remote. A failed sync writes
+      // nothing new (the module downloads everything before any write),
+      // and no response ever holds a URL or a file path.
+      if (req.method === "POST" && url.pathname === "/api/admin/git-sync") {
+        if (!requireAdmin()) return;
+        const body = await bodyOr400();
+        if (body === null) return;
+        const allowed = ["skills", "instructions", "personas"];
+        const unknown = Object.keys(body).filter((k) => !allowed.includes(k));
+        if (unknown.length) {
+          sendJson(res, 400, { error: "unknown-key", keys: unknown });
+          return;
+        }
+        const selection = {};
+        for (const k of allowed) if (body[k] === true) selection[k] = true;
+        if (!Object.keys(selection).length) {
+          sendJson(res, 400, { error: "nothing-selected", hint: "pass skills, instructions or personas as true" });
+          return;
+        }
+        const out = await state.gitRuntime.sync(selection);
+        if (out.ok) {
+          sendJson(res, 200, { ok: true, results: out.results });
+          return;
+        }
+        const reasons = Object.values(out.results || {})
+          .map((r) => r && r.reason)
+          .filter(Boolean);
+        const first = reasons[0] || out.reason || "git-sync-failed";
+        const status =
+          reasons.length > 0 && reasons.every((r) => GIT_SYNC_CONFIG_REASONS.has(r)) ? 400 : 502;
+        sendJson(res, status, { ok: false, error: first, results: out.results });
+        return;
+      }
       if (req.method === "POST" && url.pathname === "/api/set-working-dir") {
         const body = await bodyOr400();
         if (body === null) return;
@@ -2525,7 +2579,13 @@ async function main() {
     // entries come from the env SSOT (CACHE_TTL / CACHE_MAX_ENTRIES).
     fs.mkdirSync(paths.cacheDir, { recursive: true });
     state.userCache = createUserCache({ cacheDir: paths.cacheDir });
-    return "models.db ready + usage tables ready + context pack ready + web search ready + user cache ready";
+    // Phase AA: git runtime download (gap #45). No download happens at
+    // boot — the factory only reads the env URLs; the admin route
+    // triggers a sync on demand, so a dead remote can never break boot.
+    // The skills dir is the gateway's own skills/ under the app root
+    // (where _instructions.md already lives).
+    state.gitRuntime = createGitRuntime({ skillsDir: path.join(paths.appRoot, "skills") });
+    return "models.db ready + usage tables ready + context pack ready + web search ready + user cache ready + git runtime ready";
   });
 
   bootStep("seed", () => {

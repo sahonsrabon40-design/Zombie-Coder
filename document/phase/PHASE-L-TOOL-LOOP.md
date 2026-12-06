@@ -4,6 +4,8 @@
 **ফাইল:** `modules/tool-loop/tool-loop.js`, `modules/tool-loop/test-tool-loop.js`
 **টেস্ট:** ২৯/২৯ পাস
 
+> নোট (ফেজ Z, ২০২৬-১২-০৬): শিরোনামে #৩৯ থাকলেও ফেজ L শুধু OpenAI `tool_calls` পার্সার (`parseAgentCall`) বানিয়েছিল — `[CALL:agent-id]` মার্কার পার্সার তখন বানানো হয়নি। মার্কার পার্সার ফেজ Z-তে `modules/agent-call/agent-call.js`-এ বানানো হয়েছে; #৩৯-র COVERED-NEW সেখানেই।
+
 ## যা ছিল না
 
 thin `api.js`-এ টুল-কলিং লুপ শূন্য ছিল — ডিসপ্যাচার (tool-dispatcher) যাচাই করত কিন্তু

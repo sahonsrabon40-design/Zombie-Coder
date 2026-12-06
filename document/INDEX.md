@@ -49,7 +49,7 @@
 - `document/foundation/CONTEXT-BUDGET.md` — কনটেক্সট বাজেট — লেজার (ফেজ A ধাপ ২)
 - `document/foundation/ETHICS-MODULE-SPEC.md` — শেয়ার এথিক্স মডিউল — নকশা (ফেজ A)
 
-### document/phase/ — ফেজের ডক (৩১টা)
+### document/phase/ — ফেজের ডক (৩৩টা)
 
 - `document/phase/PHASE-A-STEP-1-ETHICS-EXTRACTION.md` — ফেজ A ধাপ ১ — ৯ এজেন্টের এথিক্স বের করা (বিসমিল্লাহ)
 - `document/phase/PHASE-A-STEP-2-DOMAIN-METADATA.md` — ফেজ A ধাপ ২ — ডোমেইন মেটাডাটা + শেয়ার এথিক্স বাস্তবায়ন
@@ -80,6 +80,11 @@
 - `document/phase/PHASE-S-WEB-SEARCH.md` — ফেজ S — Real Web Search
 - `document/phase/PHASE-T-ADMIN-MUTATIONS.md` — ফেজ T — Admin Mutations (config + mcp-remote add/remove)
 - `document/phase/PHASE-U-WEBSOCKET.md` — ফেজ U — WebSocket (upgrade + message handling)
+- `document/phase/PHASE-V-CONNECT.md` — ফেজ V — POST /api/connect (অথ প্রিসিডেন্স: চাবি → keyless সেশন → ৪০১)
+- `document/phase/PHASE-W-CACHE.md` — ফেজ W — ক্রস-সেশন ইউজার ক্যাশ (ক্যাশ অর্ধেক; Git অর্ধেক #৪৫-এ থাকে)
+- `document/phase/PHASE-X-AUTO-SETUP.md` — ফেজ X — Auto-Setup (`.missionbarisal/` + এডিটর কনফিগ — বুটের "paths" ধাপের পর, idempotent, ইউজার এডিট বাঁচে)
+- `document/phase/PHASE-Y-PROVIDER-ADMIN.md` — ফেজ Y — Provider Admin (save/test/sync/validate/delete + admin list — `configForId` DB fallback, বুট seed মার্জ, toggle নেই)
+- `document/phase/PHASE-Z-AGENT-CALL.md` — ফেজ Z — Agent-Call Parsing (`[CALL:agent-id]` মার্কার — fail-closed পার্সার, রেজিস্ট্রি-শুধু এক্সিকিউটর, cap ৩ কল / ২ depth, টুল dispatcher + আসল টুল লুপ)
 - `document/phase/STEP-3-LEAK-FIXES.md` — ধাপ ৩ — লিক ফিক্স (External-Origin Leak Fixes)
 - `document/phase/STEP-4-FINAL-VERIFICATION.md` — ধাপ ৪ — ফাইনাল ভেরিফিকেশন (পুনর্গঠন শেষ)
 
@@ -184,7 +189,7 @@
 | S | ২০২৬-১২-০৩ ২০:২৬ | `modules/web-search/web-search.js`, `api.js` | web-search.js: (require নেই — Node 24 global fetch) |
 | T | ২০২৬-১২-০৩ ২১:০২ | `modules/config.js`, `external-mcp/external-mcp.js`, `api.js` | config.js: (require নেই); external-mcp.js: `lib/expand-env.js`, `external-mcp/mcp-client.js`, `external-mcp/mcp-stdio-client.js`, node:dns, node:fs, node:path |
 | U | ২০২৬-১২-০৪ ১৯:০৩ | `transport/websocket.js`, `transport/test-websocket.js`, `tests/test-phase-u.js`, `tests/transport-helpers.js`, `api.js` | websocket.js: node:crypto |
-| ধাপ ১ | ২০২৬-১২-০২ ১৪:০০ | ফেজের ডক এক ফোল্ডারে — `document/phase/` (২৩টা PHASE-*.md তখন; এখন ৩১টা) | — (কোড ছোঁয়া হয়নি) |
+| ধাপ ১ | ২০২৬-১২-০২ ১৪:০০ | ফেজের ডক এক ফোল্ডারে — `document/phase/` (২৩টা PHASE-*.md তখন; এখন ৩৩টা) | — (কোড ছোঁয়া হয়নি) |
 | ধাপ ২ | ২০২৬-১২-০২ ১৪:১০ | `work/` → kind-ফোল্ডার (`lib/`, `modules/`, `provider/`, `tests/`); `tests/test-api-integration.js` | পাথ ঠিক — require টার্গেট একই, জায়গা বদল |
 | ধাপ ৩ | ২০২৬-১২-০২ ১৪:১৭ | `api.js` + `provider/models/model-mask.js` (`stripRealNames`) + `provider/provider-health/provider-health.js` (`publicHealthReport`) + `modules/client-trust/client-trust.js` (`hasLeak`) | তিন ফাইলেই (require নেই) — helper ফাংশন, আমদানি নয় |
 | ধাপ ৪ | ২০২৬-১২-০২ ১৬:০৩ | যাচাই মাত্র — `README.md`, `STATUS.md`, `document/phase/STEP-4-FINAL-VERIFICATION.md` | — (নতুন কোড নয়) |

@@ -31,6 +31,7 @@ const custom = require("./custom");
 const validator = require("./validator");
 const capabilities = require("./capabilities");
 const zclog = require("../lib/zc-log");
+const secretStore = require("../lib/secret-store");
 
 // Adapter keyed by WIRE dialect — not by vendor marketing name.
 // `openai` covers OpenAI, vLLM, and every custom_N endpoint.
@@ -153,6 +154,36 @@ function configForId(id) {
         ...(cfg.timeout ? { timeout: cfg.timeout } : {}),
         ...(cfg.streamTimeout ? { streamTimeout: cfg.streamTimeout } : {}),
       };
+    }
+  }
+
+  // Phase Y (#20): a provider the admin saved to the DB (source='db') is
+  // resolvable without a restart. Env always wins — builtins and env
+  // custom_N returned above — so this only fires for ids env does not
+  // define. The key is decrypted here and never logged; a DB failure
+  // falls through to the empty config (fail-closed) instead of throwing.
+  if (MODELS_DB) {
+    try {
+      const row = MODELS_DB.prepare(
+        "SELECT * FROM providers WHERE id = ?",
+      ).get(String(id).toLowerCase());
+      if (row) {
+        return {
+          id: row.id,
+          name: row.name || row.id,
+          type: String(row.type || "openai").toLowerCase(),
+          baseUrl: row.base_url || (row.socket_path ? "http://localhost" : ""),
+          socketPath: row.socket_path || "",
+          key: secretStore.decryptSecret(row.api_key || ""),
+          source: row.source || "db",
+          priority: Number.isFinite(Number(row.priority))
+            ? Number(row.priority)
+            : 99,
+          enabled: row.enabled !== 0,
+        };
+      }
+    } catch (_) {
+      /* fall through to the empty config below */
     }
   }
   return { id: id, baseUrl: "", key: "", type: "openai" };

@@ -63,12 +63,20 @@
 const fs = require("fs");
 const path = require("path");
 const http = require("http");
+const crypto = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 
-const { loadProcessEnv, DEFAULTS } = require("./lib/env");
+const { loadProcessEnv, DEFAULTS, resolveRuntimePaths } = require("./lib/env");
+const { limit: sizeLimit } = require("./lib/size-budget");
 const { boot } = require("./provider/models/boot-wiring");
-const { parseModelsEnv } = require("./provider/models/models-seed");
-const { listCustomNumbers } = require("./provider/custom");
+const { loadDbProviders, syncProviders } = require("./provider/models/provider-mirror");
+const secretStore = require("./lib/secret-store");
+// Phase Y (#20): provider admin — save/test/sync/validate/delete.
+const {
+  createProviderAdmin,
+  buildEnvProviders,
+  mergeProviders,
+} = require("./provider/provider-admin/provider-admin");
 const { resolveModel } = require("./provider/models/model-registry");
 const { checkLeak, stripRealNames } = require("./provider/models/model-mask");
 const { hasLeak } = require("./modules/client-trust/client-trust");
@@ -111,6 +119,12 @@ const { createUsageTracker } = require("./modules/usage-tracking/usage-tracking"
 const { createContextPack } = require("./modules/context-pack/context-pack");
 // Phase S: real web search (P1 gap #46) — DuckDuckGo HTML, no API key.
 const { createWebSearch } = require("./modules/web-search/web-search");
+const { createUserCache } = require("./modules/user-cache/user-cache");
+// Phase X: auto-setup (P2 gap #10) — .missionbarisal editor config.
+const { createAutoSetup } = require("./modules/auto-setup/auto-setup");
+// Phase Z: agent-call markers (P2 gap #39) — [CALL:agent-id] task [/CALL].
+const { createAgentCaller } = require("./modules/agent-call/agent-call");
+const { collectUdsPaths } = require("./transport/uds-gateway");
 // Phase U: WebSocket transport (P1 gap #71) — RFC 6455, zero-dependency.
 const { createWebSocketUpgradeHandler } = require("./transport/websocket");
 const { compactSystemInfo } = require("./lib/system-info");
@@ -134,15 +148,13 @@ const { resolveSetting, ConfigError, getRuntimeConfig, getRuntimeValue, setRunti
 const VERSION = require("./package.json").version;
 const APP_ROOT = __dirname;
 
-// Providers boot reads models from. The list is the registry the old
-// api.js built from env; the model NAMES come from env, never from here.
-// Only ids configForId() can resolve belong here: the builtins in
-// provider/defaults.js (BUILTINS) plus custom_N ids found in env.
-// "llamacpp" and "openai" are NOT builtins — a llama.cpp endpoint is
-// a custom_N provider; its config would otherwise resolve to an empty
-// baseUrl and every call would fail with "Invalid URL".
-const PROVIDER_IDS = ["opencode", "groq", "gemini", "ollama", "ollama_cloud", "bridge"];
-const MAX_BODY_BYTES = 1024 * 1024;
+// Providers boot reads models from. The list is built by
+// provider-admin.buildEnvProviders (builtins in provider/defaults.js
+// BUILTINS order, then every custom_N in env); the model NAMES come
+// from env, never from here. Only ids configForId() can resolve belong
+// in that list. "llamacpp" and "openai" are NOT builtins — a llama.cpp
+// endpoint is a custom_N provider; its config would otherwise resolve
+// to an empty baseUrl and every call would fail with "Invalid URL".
 
 // ─── Boot log ──────────────────────────────────────────────────────────
 // One line per step. A failure prints FAIL with the step name and the
@@ -185,6 +197,10 @@ const state = {
   projectMemory: null, // project memory (GET /api/memory)
   contextPack: null, // context pack (Phase R: SSOT + syllabus + agent memory + clients)
   webSearch: null,   // web search adapter (Phase S: gap #46, DuckDuckGo HTML)
+  userCache: null,   // cross-session user cache (Phase W: gap #7, files in CACHE_DIR)
+  setup: null,       // Phase X auto-setup results (gap #10, .missionbarisal files)
+  connectRequireApiKey: true, // Phase V (#132): read at boot from CONNECT_REQUIRE_API_KEY, default true
+  providerAdmin: null, // Phase Y (#20): provider admin (save/test/sync/delete)
   identity: null,      // loaded identity.json (GET /identity; null = missing)
   startedAt: "",
 };
@@ -217,6 +233,21 @@ function modelAlias(realName) {
     if (p && p.modelReal === realName && p.modelId) return p.modelId;
   }
   return null;
+}
+// Phase Y (#20): recompute the served-model list from the DB after a
+// provider admin mutation (save/sync/delete/test-persist), so a saved
+// provider can serve chat without a restart. The set is what chat can
+// actually use: models rows enabled=1 whose provider row is enabled=1
+// — the same two gates resolveAgentModel/callModel apply per call.
+function refreshServed() {
+  if (!state.db) return [];
+  const rows = state.db.prepare(
+    "SELECT DISTINCT m.name AS name FROM models m " +
+    "JOIN providers p ON p.id = m.provider " +
+    "WHERE m.enabled = 1 AND p.enabled = 1 ORDER BY m.priority ASC, m.name ASC",
+  ).all();
+  state.served = rows.map((r) => r.name);
+  return state.served;
 }
 // The distinct aliases for the served models, in served order. A served
 // model with no alias is not listable (fail-closed: it is not requestable
@@ -766,6 +797,46 @@ function lastUserInput(messages) {
   return null;
 }
 
+// Phase Z: resolve [CALL:agent-id] markers in one answer (gap #39).
+// One shared helper for chat (runChatLoop) and mission (handleMission),
+// so the wiring is written once. The target agent answers ONLY the
+// task, with the session's allowed tools; a failed call leaves its
+// marker in place (recorded in the returned `calls`). The caller is
+// built per resolution — the factory holds no state, only the caps.
+// `toolRunner` is {dispatch, execute, dispatcherTool} for the session:
+// the target call offers the session's ONE dispatcher tool (the raw
+// builtin defs are not a provider schema); without it the call runs
+// with no tools.
+function resolveAgentCallsIn(answer, sourceId, counter, usageCtx, contextCtx, toolRunner) {
+  const source = state.personas[sourceId];
+  const caller = createAgentCaller({
+    callModel,
+    buildSystemPrompt,
+    findAgent: (id) => state.personas[id] || null,
+  });
+  const runner = toolRunner || {};
+  return caller.resolveAgentCalls(answer, {
+    id: sourceId,
+    name: source && source.name ? source.name : sourceId,
+  }, {
+    sessionId: contextCtx && contextCtx.sessionId ? contextCtx.sessionId : "",
+    tools: runner.dispatcherTool ? [runner.dispatcherTool] : undefined,
+    counter,
+    usage: usageCtx,
+    context: contextCtx,
+    dispatch: runner.dispatch,
+    execute: runner.execute,
+  });
+}
+
+// The public agentCalls field: present only when something happened
+// (a call, a skipped marker, or a cap stop) — a clean answer stays clean.
+function agentCallsField(resolved) {
+  if (!resolved) return undefined;
+  if (resolved.calls.length === 0 && resolved.skipped.length === 0 && !resolved.stopped) return undefined;
+  return { calls: resolved.calls, skipped: resolved.skipped, stopped: resolved.stopped };
+}
+
 // ─── Async drivers (the sync executor's logic, driven asynchronously) ──
 // The shared chat core (Phase P): route the input, run the tool loop with
 // the given chat factory, return the loop result. Both the JSON path
@@ -831,13 +902,27 @@ async function runChatLoop(body, makeChat, usageCtx, contextCtx) {
   if (!called.ok) {
     return { ok: false, status: 503, error: called.reason, agentId: route.agentId, callsUsed: called.callsUsed };
   }
+  // Phase Z: resolve [CALL:agent-id] markers in the answer (gap #39).
+  // This covers handleChat, handleChatStream and streamWsChat — one
+  // shared path, no duplicated wiring. Streaming already sent the raw
+  // tokens (markers included); this fixes only the stored/verified
+  // answer, a known limit recorded in the Phase Z doc.
+  const resolvedCalls = await resolveAgentCallsIn(
+    called.answer, route.agentId, counter, usageCtx, contextCtx,
+    {
+      dispatch: (call) => dispatch(session, call),
+      execute: createBuiltinExecutor().execute,
+      dispatcherTool,
+    },
+  );
   return {
     ok: true,
-    answer: called.answer,
+    answer: resolvedCalls.text,
     callsUsed: counter.callsUsed,
     toolCalls: called.toolCalls || undefined,
     agentId: route.agentId,
     domain: route.domain,
+    agentCalls: agentCallsField(resolvedCalls),
   };
 }
 
@@ -877,6 +962,7 @@ async function handleChat(body, usageCtx, contextCtx) {
       verification,
       callsUsed: out.callsUsed,
       toolCalls: out.toolCalls || undefined,
+      agentCalls: out.agentCalls,
     },
   };
 }
@@ -1022,7 +1108,7 @@ async function streamWsChat(msg, user, onDelta) {
   const answer = sanitizeAnswer(out.answer);
   saveAgentTurn(out.agentId, contextCtx, input, answer);
   const verification = verifySingle(answer, input, realModelNames());
-  return { ok: true, answer, agentId: out.agentId, model: alias, verification };
+  return { ok: true, answer, agentId: out.agentId, model: alias, verification, agentCalls: out.agentCalls };
 }
 
 // The web interpreter's chat delegate (Phase P): one model call with the
@@ -1140,7 +1226,22 @@ async function handleMission(body, usageCtx, contextCtx) {
     return { status: 503, body: { error: combined.reason, agentId: combinerId, agents: selection.agents, callsUsed: counter.callsUsed } };
   }
   // Strip real model names from the final answer too (M5).
-  const final = sanitizeAnswer(combined.answer);
+  const finalRaw = sanitizeAnswer(combined.answer);
+  // Phase Z: resolve [CALL:agent-id] markers in the final answer
+  // (gap #39) — the combiner is the source agent, the mission counter
+  // is the shared budget, and only the safe builtins are offered.
+  const missionTools = BUILTIN_TOOLS.filter((t) => !state.usage || state.usage.isToolEnabled(t.name));
+  const missionSession = createSession({ tools: missionTools, surface: "web-chat" });
+  const missionDispatcher = buildDispatcherTool(missionSession);
+  const resolvedFinal = await resolveAgentCallsIn(
+    finalRaw, combinerId, counter, usageCtx, contextCtx,
+    {
+      dispatch: (call) => dispatch(missionSession, call),
+      execute: createBuiltinExecutor().execute,
+      dispatcherTool: missionDispatcher,
+    },
+  );
+  const final = resolvedFinal.text;
   return {
     status: 200,
     body: {
@@ -1156,8 +1257,235 @@ async function handleMission(body, usageCtx, contextCtx) {
       phases: { phase1, phase2 },
       final,
       finalIssues: verifyCodeClaims(final, realNames),
+      agentCalls: agentCallsField(resolvedFinal),
     },
   };
+}
+
+// ─── Phase V: POST /api/connect (gap #132) ─────────────────────────────
+// One JSON endpoint for editor/client connections: handshake, file
+// actions, mission, agent/chat. Design: document/DESIGN-CONNECT-AUTH.md.
+// Auth precedence (R1/R2, D1) — checked in this order, every action:
+//   1. state.auth.authenticate(headers): a valid key/session wins, role
+//      from the DB. Read actions for any role; write_file, mission and
+//      agent/chat need role admin (fail-closed).
+//   2. No key: body.session_id must name an existing, unexpired registry
+//      session with metadata.keyless === true — read actions only. A
+//      keyless handshake is allowed only when CONNECT_REQUIRE_API_KEY
+//      was false at boot; with the default (true) it is 401.
+//   3. Anything else -> 401, never a session, never a "reset".
+// The keyless flag lives in the session's metadata (metadata.keyless) and
+// comes only from the server-side env read at boot — never from client
+// input. A keyless session has no authenticated user, so write/mission/
+// agent on it are 403 even when the env is false. Responses carry the
+// project slug / basename only — never an absolute server path (R5).
+// File actions run through the Phase E working-dir manager (slug +
+// realpath walk + dangling-link refusal), never a global working dir (R3).
+// The Phase N rate-limit ledger applies under the key "connect": the
+// entry check runs before dispatch, and a delegated mission/agent call
+// that fails while a provider sits rate-limited in the same ledger
+// marks "connect" limited for 60s (the same window callModel uses).
+
+// Credential files are never read or written through this route.
+function connectFileRefused(rel) {
+  const base = String(rel || "").split("/").pop().toLowerCase();
+  if (!base) return "empty-path";
+  if (base === ".env" || base.startsWith(".env.")) return "credential-file";
+  if (base.endsWith(".key") || base.endsWith(".pem")) return "credential-file";
+  if (base.includes("credential")) return "credential-file";
+  return null;
+}
+
+// CONNECT_REQUIRE_API_KEY parsed at boot. Empty/unknown -> true
+// (fail-closed: a typo must never silently open keyless sessions).
+function parseConnectRequireApiKey(raw) {
+  const v = String(raw == null ? "" : raw).trim().toLowerCase();
+  if (v === "") return true;
+  if (v === "1" || v === "true" || v === "yes" || v === "on") return true;
+  if (v === "0" || v === "false" || v === "no" || v === "off") return false;
+  return true;
+}
+
+// Map a working-dir manager failure to the public status. An escape or a
+// symlink refusal is 403 (a boundary attempt); a missing file is 404.
+function connectFileErrorStatus(e) {
+  const msg = e && e.message ? e.message : String(e);
+  if (/escapes|symlink|must be relative/i.test(msg)) return 403;
+  if (/cannot read file|cannot list files/i.test(msg)) return 404;
+  return 400;
+}
+
+function connectNoteProviderRateLimit() {
+  try {
+    const report = state.health.rateLimitReport();
+    for (const id of Object.keys(report)) {
+      if (report[id] && report[id].limited) {
+        state.health.setRateLimited("connect", 60000);
+        return;
+      }
+    }
+  } catch (_) {
+    // The ledger must never break the route.
+  }
+}
+
+// Create (never reuse) a connect session bound to one project. A fresh
+// id per handshake, so a session never silently rebinds to another
+// project's working dir. The keyless flag + project slug are stored in
+// the session metadata and flushed to sessions.json.
+function connectCreateSession(clientId, dir, slug, keyless, ip) {
+  const session = state.sessions.createSession(
+    clientId, "connect", ip || "", crypto.randomUUID(),
+    { working_dir: dir, session_source: "connect", project: slug, keyless },
+  );
+  session.metadata = { ...(session.metadata || {}), project: slug, keyless };
+  state.sessions.updateSession(session.id, { metadata: session.metadata });
+  state.sessions.flushAllSessions();
+  return session;
+}
+
+function connectPublicSession(session, slug, dir, role, keyless) {
+  return {
+    ok: true,
+    session_id: session.id,
+    project: slug,
+    working_dir: path.basename(dir),
+    keyless: keyless === true,
+    role,
+    expires_at: session.expires_at,
+  };
+}
+
+async function connectHandshake(body, principal, req) {
+  const slug = typeof body.project === "string" ? body.project : "";
+  const dir = await resolveProjectDir(slug);
+  if (!dir) return { status: 404, body: { error: "project-not-found", hint: "pass project=<slug> of an existing project" } };
+  const ip = req.socket && req.socket.remoteAddress ? req.socket.remoteAddress : "";
+  const keyless = state.connectRequireApiKey === false;
+  if (principal) {
+    const session = connectCreateSession(principal.user.id, dir, slug, keyless, ip);
+    return { status: 200, body: connectPublicSession(session, slug, dir, principal.user.role, keyless) };
+  }
+  if (!keyless) {
+    return { status: 401, body: { error: "unauthorized", reason: "api-key-required" } };
+  }
+  const session = connectCreateSession("keyless", dir, slug, true, ip);
+  return { status: 200, body: connectPublicSession(session, slug, dir, "keyless", true) };
+}
+
+// The session a non-handshake action runs in: the authed user's own
+// session (client_id must match), or a keyless-flagged session when
+// there is no authenticated user. Returns {session, keyless} or null.
+function connectLookupSession(body, principal) {
+  const id = typeof body.session_id === "string" ? body.session_id : "";
+  if (!id) return null;
+  const session = state.sessions.getSession(id);
+  if (!session) return null;
+  if (principal) {
+    if (session.client_id !== principal.user.id) return null;
+    return { session, keyless: session.metadata && session.metadata.keyless === true };
+  }
+  if (!session.metadata || session.metadata.keyless !== true) return null;
+  return { session, keyless: true };
+}
+
+// The project a session is bound to: the stored slug, verified against
+// the stored working dir (a session must never drift to another project).
+async function connectSessionProject(session) {
+  const meta = session.metadata || {};
+  const slug = typeof meta.project === "string" && meta.project
+    ? meta.project
+    : (typeof meta.working_dir === "string" && meta.working_dir ? path.basename(meta.working_dir) : "");
+  if (!slug || !meta.working_dir) return null;
+  const dir = await resolveProjectDir(slug);
+  if (!dir || path.resolve(dir) !== path.resolve(meta.working_dir)) return null;
+  return { slug, dir };
+}
+
+async function handleConnect(body, req) {
+  const action = body && typeof body.action === "string" ? body.action : "";
+  if (!action) return { status: 400, body: { error: "action is required" } };
+  const authed = state.auth.authenticate(req.headers || {});
+  const principal = authed.ok ? { user: authed.user } : null;
+  // Phase N ledger, key "connect" — an entry here throttles the route
+  // before any action runs; the admin reset clears it with the rest.
+  if (state.health) {
+    const limited = state.health.checkRateLimit("connect");
+    if (limited && limited.limited) {
+      return { status: 429, body: { error: "rate-limited", retryAfterMs: limited.retryAfterMs } };
+    }
+  }
+  if (action === "handshake") return connectHandshake(body, principal, req);
+  const found = connectLookupSession(body, principal);
+  if (!found) return { status: 401, body: { error: "unauthorized", reason: "bad-session" } };
+  const { session, keyless } = found;
+  const project = await connectSessionProject(session);
+  if (!project) return { status: 403, body: { error: "session-project-mismatch" } };
+  const { slug, dir } = project;
+  const role = principal ? principal.user.role : "keyless";
+  const isAdmin = principal !== null && principal.user.role === "admin";
+  const usageCtx = { route: "connect-" + action, userId: principal ? principal.user.id : "" };
+  const contextCtx = { projectDir: dir, sessionId: session.id, slug };
+  if (action === "info") {
+    return { status: 200, body: connectPublicSession(session, slug, dir, role, keyless) };
+  }
+  if (action === "read_file" || action === "write_file" || action === "list_directory") {
+    const rel = typeof body.path === "string" ? body.path : "";
+    if (action !== "list_directory" && !rel) {
+      return { status: 400, body: { error: "path is required" } };
+    }
+    if (action === "write_file" && !isAdmin) {
+      return { status: 403, body: { error: "forbidden", reason: "admin-role-required" } };
+    }
+    if (action !== "list_directory") {
+      const refused = connectFileRefused(rel);
+      if (refused) return { status: 403, body: { error: "file-refused", reason: refused } };
+    }
+    try {
+      if (action === "read_file") {
+        const content = await state.workingDir.readFile(slug, rel);
+        const bytes = Buffer.byteLength(content, "utf8");
+        if (bytes > sizeLimit("CONNECT_READ_MAX_BYTES")) {
+          return { status: 413, body: { error: "file-too-large", limit: sizeLimit("CONNECT_READ_MAX_BYTES") } };
+        }
+        if (hasLeak(content)) {
+          return { status: 403, body: { error: "content-refused", reason: "leak-check" } };
+        }
+        return { status: 200, body: { ok: true, action, session_id: session.id, project: slug, path: rel, bytes, content } };
+      }
+      if (action === "write_file") {
+        const content = typeof body.content === "string" ? body.content : null;
+        if (content === null) return { status: 400, body: { error: "content is required" } };
+        const bytes = Buffer.byteLength(content, "utf8");
+        if (bytes > sizeLimit("CONNECT_WRITE_MAX_BYTES")) {
+          return { status: 413, body: { error: "file-too-large", limit: sizeLimit("CONNECT_WRITE_MAX_BYTES") } };
+        }
+        const written = await state.workingDir.writeFile(slug, rel, content);
+        return { status: 200, body: { ok: true, action, session_id: session.id, project: slug, path: rel, bytes: written.bytes } };
+      }
+      const entries = await state.workingDir.listFiles(slug, rel || "");
+      return { status: 200, body: { ok: true, action, session_id: session.id, project: slug, path: rel || "", entries } };
+    } catch (e) {
+      const status = connectFileErrorStatus(e);
+      return { status, body: { error: status === 403 ? "path-outside-project" : status === 404 ? "file-not-found" : "file-error" } };
+    }
+  }
+  if (action === "mission") {
+    if (!isAdmin) return { status: 403, body: { error: "forbidden", reason: "admin-role-required" } };
+    const out = await handleMission({ input: body.input, budget: body.budget }, usageCtx, contextCtx);
+    if (out.status === 503) connectNoteProviderRateLimit();
+    return out;
+  }
+  if (action === "agent" || action === "chat") {
+    if (!isAdmin) return { status: 403, body: { error: "forbidden", reason: "admin-role-required" } };
+    const out = await handleChat(
+      { messages: body.messages, agentId: body.agentId, project: slug },
+      usageCtx, contextCtx,
+    );
+    if (out.status === 503) connectNoteProviderRateLimit();
+    return out;
+  }
+  return { status: 400, body: { error: "unknown-action", action } };
 }
 
 // ─── HTTP ──────────────────────────────────────────────────────────────
@@ -1167,7 +1495,7 @@ function readBody(req) {
     let size = 0;
     req.on("data", (c) => {
       size += c.length;
-      if (size > MAX_BODY_BYTES) {
+      if (size > sizeLimit("MAX_BODY_SIZE")) {
         reject(new Error("body-too-large"));
         req.destroy();
         return;
@@ -1209,8 +1537,9 @@ function createServer() {
       const isPublic =
         (req.method === "GET" && (url.pathname === "/health" || url.pathname === "/")) ||
         (req.method === "POST" && url.pathname === "/api/auth/verify");
+      const isConnect = req.method === "POST" && url.pathname === "/api/connect";
       let user = null;
-      if (!isPublic) {
+      if (!isPublic && !isConnect) {
         const authed = state.auth.authenticate(req.headers);
         if (!authed.ok) {
           sendJson(res, 401, { error: "unauthorized", reason: authed.reason });
@@ -1256,12 +1585,14 @@ function createServer() {
             "GET /api/admin/users", "POST /api/admin/users",
             "GET /api/rate-limit", "POST /api/rate-limit/reset", "GET /api/admin/rate-limits",
             "GET /api/admin/stats", "GET /api/admin/tools", "POST /api/admin/tools",
+            "GET /api/admin/providers", "POST /api/admin/providers", "DELETE /api/admin/providers/:id",
             "GET /api/system", "GET /identity", "GET /api/domain", "GET /status",
             "GET /api/agents", "GET /api/admin/agents-status",
             "GET /api/tools/manifest", "GET /api/normalize-list", "POST /api/normalize",
             "GET /api/sessions", "GET /api/sessions/{id}", "GET /api/clients",
             "GET /api/syllabus?project=<slug>", "GET /api/ssot?project=<slug>", "GET /api/memory?project=<slug>",
             "GET /api/mcp-clients", "GET /api/mcp-remote", "GET /api/mcp-external",
+            "POST /api/connect",
             "GET /api/admin/mcp-connections", "GET /api/config", "POST /api/config", "GET /api/verify-session",
             "POST /api/mcp-remote/add", "POST /api/mcp-remote/remove",
             "WebSocket / and /ws (upgrade, auth required)",
@@ -1463,6 +1794,75 @@ function createServer() {
         sendJson(res, 200, { ok: true, ...out });
         return;
       }
+      // ── Phase Y: provider admin (gap #20, admin-only, Phase T style).
+      // Routes live here directly in api.js — lib/admin-routes.js is
+      // dead code whose provider blocks called ctx functions no caller
+      // ever supplied (see the Phase Y doc). No "toggle" action: out of
+      // scope for #20. Admin-only responses MAY list upstream model ids
+      // (masking boundary, Phase Y doc); keys never appear anywhere.
+      if (req.method === "GET" && url.pathname === "/api/admin/providers") {
+        if (!requireAdmin()) return;
+        sendJson(res, 200, state.providerAdmin.listProviders());
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/admin/providers") {
+        if (!requireAdmin()) return;
+        const body = await bodyOr400();
+        if (body === null) return;
+        const action = String((body && body.action) || "").toLowerCase();
+        if (action === "save") {
+          const out = await state.providerAdmin.saveProvider(body);
+          if (out.ok) refreshServed();
+          sendJson(res, out.ok ? 200 : (out.status || 400), out);
+          return;
+        }
+        if (action === "test") {
+          const out = await state.providerAdmin.testProvider(body);
+          if (out.ok && out.persisted) refreshServed();
+          sendJson(res, out.ok ? 200 : (out.status || 400), out);
+          return;
+        }
+        if (action === "sync") {
+          const out = await state.providerAdmin.syncProviders(body);
+          if (out.ok) {
+            // Re-read ENV into the registry, the same way the boot
+            // "seed" step builds it (buildEnvProviders — one shared
+            // place, not two): an env edit is picked up by a sync.
+            const envMirror = syncProviders({
+              db: state.db,
+              providers: buildEnvProviders(process.env),
+            });
+            refreshServed();
+            sendJson(res, 200, { ...out, envMirror });
+          } else {
+            sendJson(res, out.status || 400, out);
+          }
+          return;
+        }
+        if (action === "validate") {
+          const out = state.providerAdmin.validateProvider(body);
+          sendJson(res, out.ok ? 200 : 400, out);
+          return;
+        }
+        sendJson(res, 400, { error: "unknown-action", action });
+        return;
+      }
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/admin/providers/")) {
+        if (!requireAdmin()) return;
+        const id = decodeURIComponent(url.pathname.slice("/api/admin/providers/".length));
+        const out = state.providerAdmin.deleteProvider(id);
+        if (out.ok) {
+          // A deleted custom_N defined in env comes back from env
+          // (same mirror as boot), so the delete cannot pretend an
+          // env provider is gone.
+          if (out.wasCustom) {
+            syncProviders({ db: state.db, providers: buildEnvProviders(process.env) });
+          }
+          refreshServed();
+        }
+        sendJson(res, out.ok ? 200 : (out.status || 400), out);
+        return;
+      }
       if (req.method === "POST" && url.pathname === "/v1/chat/completions") {
         const body = await bodyOr400();
         if (body === null) return;
@@ -1480,6 +1880,18 @@ function createServer() {
           return;
         }
         const out = await handleChat(body || {}, usageCtx, contextCtx);
+        sendJson(res, out.status, out.body);
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/connect") {
+        // Phase V (#132): the route authenticates itself — the global
+        // gate above is skipped for it, because a keyless session is
+        // proven from body.session_id, and the body is only read here.
+        // handleConnect runs the full precedence (key -> keyless session
+        // -> 401) and never creates a session without auth.
+        const body = await bodyOr400();
+        if (body === null) return;
+        const out = await handleConnect(body, req);
         sendJson(res, out.status, out.body);
         return;
       }
@@ -1927,8 +2339,22 @@ function createServer() {
                 // Phase T: the result cap is a runtime knob (web_search_max_results).
                 let maxResults;
                 try { maxResults = getRuntimeValue(state.db, "web_search_max_results"); } catch (_) { maxResults = undefined; }
+                // Phase W (#7): the same user asking the same query again
+                // gets the cached results — no second trip to the engine.
+                // Anonymous input never touches the cache (no user to
+                // namespace it under); a cache miss or failure just means
+                // a live search, never an error.
+                const userId = user && user.id ? String(user.id) : "";
+                const cacheKey = "web-search:" + query + ":" + (maxResults === undefined ? "default" : String(maxResults));
+                if (userId && state.userCache) {
+                  const cached = state.userCache.get(userId, cacheKey);
+                  if (Array.isArray(cached)) return cached;
+                }
                 const searched = await state.webSearch.search(query, maxResults === undefined ? undefined : { maxResults });
                 if (searched.searchError) throw new Error(searched.searchError);
+                if (userId && state.userCache && Array.isArray(searched.results)) {
+                  state.userCache.set(userId, cacheKey, searched.results);
+                }
                 return searched.results;
               },
               // Phase Q: the delegates get the usage context (route + user).
@@ -2010,11 +2436,21 @@ async function main() {
 
   const paths = {};
   bootStep("paths", () => {
+    // Phase X (#10): the env-aware project root — APP_ROOT wins, else the
+    // checkout. The setup dir, DATA_DIR and friends all hang off this one
+    // root, so a test gateway writes its editor config into its temp dir.
+    paths.appRoot = resolveRuntimePaths(process.env).appRoot;
     const dataDir = process.env.DATA_DIR
       ? path.resolve(process.env.DATA_DIR)
       : path.join(APP_ROOT, "data");
     paths.dataDir = dataDir;
     paths.dbPath = path.join(dataDir, "models.db");
+    // Phase W (#7): the cache dir follows the same rule as lib/env.js
+    // resolveRuntimePaths — CACHE_DIR env wins, a relative value resolves
+    // against APP_ROOT, otherwise <root>/cache.
+    paths.cacheDir = process.env.CACHE_DIR
+      ? path.resolve(APP_ROOT, process.env.CACHE_DIR)
+      : path.join(APP_ROOT, "cache");
     paths.schemaPath = path.join(APP_ROOT, "lib", "foundation", "db-schema.sql");
     paths.agentsDir = path.join(APP_ROOT, "agent");
     paths.personasDir = path.join(APP_ROOT, "lib", "foundation", "personas");
@@ -2028,6 +2464,42 @@ async function main() {
     return "data=" + dataDir;
   });
 
+  // Phase X (#10): auto-setup — create/merge the five .missionbarisal
+  // editor config files under the project root. Only needs APP_ROOT +
+  // identity, so it runs right after "paths". Never crashes boot: the
+  // module reports every failure per file, and anything unexpected here
+  // is caught, logged, and boot continues without the config.
+  bootStep("setup", () => {
+    try {
+      let identity = null;
+      try {
+        identity = getIdentity();
+      } catch (_) {
+        identity = null;
+      }
+      const udsPaths = collectUdsPaths(process.env, paths.appRoot);
+      const setup = createAutoSetup({
+        projectDir: paths.appRoot,
+        identity,
+        appUrl: process.env.APP_URL || "",
+        port: Number(process.env.PORT || DEFAULTS.PORT),
+        udsPath: udsPaths[0] || undefined,
+      });
+      const results = setup.autoSetupConfig();
+      setup.printSetupReport(results);
+      state.setup = results;
+      const failed = results.filter((r) => {
+        const a = String(r.action || "");
+        return a.endsWith("-failed") || a === "corrupt" || a === "refused";
+      }).length;
+      return results.length + " items, " + failed + " failed";
+    } catch (e) {
+      const msg = e && e.message ? e.message : String(e);
+      console.error("[BOOT] setup      skipped: " + msg);
+      return "skipped (" + msg + ")";
+    }
+  });
+
   bootStep("db", () => {
     fs.mkdirSync(paths.dataDir, { recursive: true });
     state.db = new DatabaseSync(paths.dbPath);
@@ -2036,6 +2508,11 @@ async function main() {
     // there. CREATE TABLE IF NOT EXISTS makes this safe to repeat.
     state.db.exec(fs.readFileSync(paths.schemaPath, "utf8"));
     setDatabase(state.db);
+    // Phase Y (#20): the provider-key store lives next to the DB
+    // (0600 file). Configure it before anything encrypts or decrypts
+    // a provider key; tests use fresh temp DATA_DIRs, so no key file
+    // is ever shared across boots.
+    secretStore.configure(path.join(paths.dataDir, ".provider-keys.key"));
     // Phase Q: usage tables (stats + request/session log + tool overrides).
     state.usage = createUsageTracker(state.db);
     // Phase R: the context pack (SSOT + syllabus + agent memory + clients).
@@ -2043,30 +2520,26 @@ async function main() {
     // Phase S: the web search adapter (DuckDuckGo HTML; WEB_SEARCH_URL
     // overrides the endpoint, e.g. in tests — unset means DuckDuckGo).
     state.webSearch = createWebSearch({ baseUrl: process.env.WEB_SEARCH_URL || undefined });
-    return "models.db ready + usage tables ready + context pack ready + web search ready";
+    // Phase W: the cross-session user cache (gap #7). The dir is created
+    // here, so the cache exists from the first request; TTL and max
+    // entries come from the env SSOT (CACHE_TTL / CACHE_MAX_ENTRIES).
+    fs.mkdirSync(paths.cacheDir, { recursive: true });
+    state.userCache = createUserCache({ cacheDir: paths.cacheDir });
+    return "models.db ready + usage tables ready + context pack ready + web search ready + user cache ready";
   });
 
   bootStep("seed", () => {
-    const providers = [];
-    let priority = 1;
-    for (const id of PROVIDER_IDS) {
-      providers.push({
-        id,
-        models: parseModelsEnv(process.env[id.toUpperCase() + "_MODELS"] || ""),
-        enabled: true,
-        priority: priority,
-      });
-      priority += 1;
-    }
-    for (const n of listCustomNumbers(process.env)) {
-      providers.push({
-        id: "custom_" + n,
-        models: parseModelsEnv(process.env["CUSTOM_PROVIDER_" + n + "_MODELS"] || ""),
-        enabled: true,
-        priority: priority,
-      });
-      priority += 1;
-    }
+    // Phase Y (#20): the runtime list is env providers PLUS the DB
+    // rows the admin saved (merge rule: env wins for an id env defines;
+    // a DB-only id comes from its DB row). Merging BEFORE boot() matters:
+    // boot() seeds models from this list, and seedModels prunes stale
+    // model rows — a DB-saved provider merged after boot would lose its
+    // models on every restart. The list is built in exactly one place
+    // (buildEnvProviders), shared with the admin sync route.
+    const providers = mergeProviders(
+      buildEnvProviders(process.env),
+      loadDbProviders({ db: state.db }),
+    );
     const result = boot({
       db: state.db,
       providers,
@@ -2101,9 +2574,25 @@ async function main() {
     return "users present";
   });
 
+  bootStep("connect", () => {
+    // Phase V (#132): the keyless flag is read once, at boot, from the
+    // server-side env (DB-then-env convention). Never from client input.
+    // Missing/invalid -> true (fail-closed: keyless sessions stay off).
+    let raw = "";
+    try {
+      raw = resolveSetting("CONNECT_REQUIRE_API_KEY", { db: state.db, allowEmpty: true }).value;
+    } catch (_) {
+      raw = "";
+    }
+    state.connectRequireApiKey = parseConnectRequireApiKey(raw);
+    return "CONNECT_REQUIRE_API_KEY=" + state.connectRequireApiKey;
+  });
+
   bootStep("health", () => {
     state.health = createProviderHealth({});
-    return "provider health ledger ready";
+    // Phase Y (#20): the provider admin needs the DB + health ledger.
+    state.providerAdmin = createProviderAdmin({ db: state.db, health: state.health });
+    return "provider health ledger ready + provider admin ready";
   });
 
   bootStep("pool", () => {
@@ -2187,4 +2676,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { main, createServer, handleChat, handleChatStream, handleMission, callModel, callModelStream, runChatLoop, state };
+module.exports = { main, createServer, handleChat, handleChatStream, handleMission, handleConnect, connectFileRefused, parseConnectRequireApiKey, callModel, callModelStream, runChatLoop, state };

@@ -1,5 +1,9 @@
 // Tool execution loop (P0 gap #23) + agent-call parsing (P2 gap #39).
 //
+// Note (Phase Z): parseAgentCall here only reads OpenAI-shaped
+// tool_calls — it never reads [CALL:...] markers. The marker parser
+// for gap #39 lives in modules/agent-call/agent-call.js.
+
 // The model sees ONE dispatcher tool (tool-dispatcher). This loop runs the calls:
 //   chat -> tool_calls -> parse -> dispatch (validate) -> execute
 //   -> tool result back to the model -> chat ... until the model answers.

@@ -1,10 +1,10 @@
 # ইনডেক্স — Zombie-Coder (মাস্টার সূচি)
 
 > এক জায়গায় সবকিছু: ডকুমেন্ট (§১), মডিউল/প্যাচ রেজিস্ট্রি (§২), ফেজ টেবিল (§২-খ), GitHub-এর stale পাথ (§৩)।
-> আপডেট: ২০২৬-১২-০৬ (VERIFY-E2E — পুরো গেটওয়ে যাচাই; §১-এর গোনা ঠিক করা হয়েছে: এখন ৯১)। লোকাল রুট clean — ডকুমেন্ট শুধু `README.md`; GitHub-এর পুরনো কপি §৩-এ।
+> আপডেট: ২০২৬-১২-০৯ (ফেজ AE — TransportAdapter; §১-এর গোনা ঠিক করা হয়েছে: এখন ৯২)। লোকাল রুট clean — ডকুমেন্ট শুধু `README.md`; GitHub-এর পুরনো কপি §৩-এ।
 > নিয়ম: পাথ যা আছে তাই লেখা। কোথাও "ডকে নেই" মানে সত্যিই ডকে নেই — অনুমান নয়। সংখ্যা সব গোনা (find/grep/GitHub listing দিয়ে)।
 
-## §১ ডকুমেন্ট (৯১টা — এই INDEX.md সহ)
+## §১ ডকুমেন্ট (৯২টা — এই INDEX.md সহ)
 
 ### document/ — গোড়া (১১টা)
 
@@ -50,7 +50,7 @@
 - `document/foundation/CONTEXT-BUDGET.md` — কনটেক্সট বাজেট — লেজার (ফেজ A ধাপ ২)
 - `document/foundation/ETHICS-MODULE-SPEC.md` — শেয়ার এথিক্স মডিউল — নকশা (ফেজ A)
 
-### document/phase/ — ফেজের ডক (৪১টা)
+### document/phase/ — ফেজের ডক (৪২টা)
 
 - `document/phase/PHASE-A-STEP-1-ETHICS-EXTRACTION.md` — ফেজ A ধাপ ১ — ৯ এজেন্টের এথিক্স বের করা (বিসমিল্লাহ)
 - `document/phase/PHASE-A-STEP-2-DOMAIN-METADATA.md` — ফেজ A ধাপ ২ — ডোমেইন মেটাডাটা + শেয়ার এথিক্স বাস্তবায়ন
@@ -91,6 +91,7 @@
 - `document/phase/PHASE-AC-LOCKS.md` — ফেজ AC — Locks (লক লগ — `ensureLockDir()`/`writeLockLog()`/`readLockLogs()`/`getLockStats()` + `findStaleLocks()` — দৈনিক JSON ফাইল, stale-pending রিপোর্ট, ডুপ্লিকেট-pending refuse; সেশন-রেজিস্ট্রিতে ইনজেকশন)
 - `document/phase/PHASE-AD-CORS.md` — ফেজ AD — CORS + origin allowlist (`createCors` — `isOriginAllowed`/`getCorsOrigin`/`mcpOriginGate`/`parseAllowedOrigins` — explicit allowlist, `*` কখনো নয়, loopback self-origin নিয়ম, preflight fail-closed; `CORS_ALLOWED_ORIGINS` SSOT; #৬১ R2T ভাইয়ার সিদ্ধান্তে DROPPED)
 - `document/phase/VERIFY-E2E-2026-12-06.md` — VERIFY-E2E — পুরো গেটওয়ে end-to-end যাচাই (১২টা আইটেম: normalizer, tool, auth, verification, session/বাজেট, identity, metadata, execution, syllabus, SSOT, masking, OpenAI surface — প্রোব ১৪০/১৪০ + ফুল স্যুট ২,৫১৪ + বুট `LIVE_BOOT_VERIFY_OK`; ২টা ভুল ধরা পড়ে ঠিক: WS MCP on/off বাইপাস + সেশন system_identity খালি `{}`; OpenAI-রায়: আংশিক compatible)
+- `document/phase/PHASE-AE-TRANSPORT-ADAPTER.md` — ফেজ AE — TransportAdapter (`createTransportAdapter` — TCP listener + WS upgrade origin গেট + opt-in UDS সকেট, একটাই `httpHandler`, কানেকশন রেজিস্ট্রি + `describe()`; `start.js` UDS পাথ cwd থেকে `__dirname`-এ ঠিক; WS সকেট leak ধরা পড়ে ঠিক — 101-র পর `socket.on("end")` destroy; ইউনিট ৬৭/৬৭ + e2e ৩৭/৩৭ + ফুল স্যুট ২,৬১৮ + বুট `LIVE_BOOT_AE_OK`)
 - `document/phase/STEP-3-LEAK-FIXES.md` — ধাপ ৩ — লিক ফিক্স (External-Origin Leak Fixes)
 - `document/phase/STEP-4-FINAL-VERIFICATION.md` — ধাপ ৪ — ফাইনাল ভেরিফিকেশন (পুনর্গঠন শেষ)
 
@@ -129,7 +130,7 @@
 
 ### রুট ফাইল
 
-- `api.js` (২,৮৩৬ লাইন) — পাতলা এন্ট্রি: বুট + রুট + ওয়্যারিং। require ৫৬টা (৫৪ ইউনিক — ১টা dynamic `agent/<id>`): `agent/index`, `external-mcp/external-mcp`, `external-mcp/mcp-client`, `lib/domain-config`, `lib/env`, `lib/note-store`, `lib/secret-store`, `lib/session-registry`, `lib/size-budget`, `lib/system-info`, `modules/agent-call/agent-call`, `modules/agents`, `modules/anti-dote`, `modules/auth/auth`, `modules/auto-setup/auto-setup`, `modules/client-trust/client-trust`, `modules/config`, `modules/context-pack/context-pack`, `modules/cors/cors`, `modules/git-runtime/git-runtime`, `modules/locks/locks`, `modules/mission/mission-executor`, `modules/mission/mission-router`, `modules/project-memory`, `modules/sessions`, `modules/syllabus`, `modules/system-identity`, `modules/tool-dispatcher/tool-dispatcher`, `modules/tool-loop/tool-loop`, `modules/usage-tracking/usage-tracking`, `modules/user-cache/user-cache`, `modules/web-search/web-search`, `modules/web/node-fs-seam`, `modules/web/web-interpreter`, `modules/web/working-dir`, `modules/workspace`, `modules/workspace-adapter`, `normalizer/index`, `package.json`, `provider/index`, `provider/models/boot-wiring`, `provider/models/model-mask`, `provider/models/model-registry`, `provider/models/provider-mirror`, `provider/provider-admin/provider-admin`, `provider/provider-health/provider-health`, `tools/zombiebd/tools-manifest`, `transport/uds-gateway`, `transport/websocket`, `fs`, `http`, `node:crypto`, `node:sqlite`, `path`।
+- `api.js` (২,৮৭৮ লাইন) — পাতলা এন্ট্রি: বুট + রুট + ওয়্যারিং। require ৫৭টা (৫৫ ইউনিক — ১টা dynamic `agent/<id>`): `agent/index`, `external-mcp/external-mcp`, `external-mcp/mcp-client`, `lib/domain-config`, `lib/env`, `lib/note-store`, `lib/secret-store`, `lib/session-registry`, `lib/size-budget`, `lib/system-info`, `modules/agent-call/agent-call`, `modules/agents`, `modules/anti-dote`, `modules/auth/auth`, `modules/auto-setup/auto-setup`, `modules/client-trust/client-trust`, `modules/config`, `modules/context-pack/context-pack`, `modules/cors/cors`, `modules/git-runtime/git-runtime`, `modules/locks/locks`, `modules/mission/mission-executor`, `modules/mission/mission-router`, `modules/project-memory`, `modules/sessions`, `modules/syllabus`, `modules/system-identity`, `modules/tool-dispatcher/tool-dispatcher`, `modules/tool-loop/tool-loop`, `modules/usage-tracking/usage-tracking`, `modules/user-cache/user-cache`, `modules/web-search/web-search`, `modules/web/node-fs-seam`, `modules/web/web-interpreter`, `modules/web/working-dir`, `modules/workspace`, `modules/workspace-adapter`, `normalizer/index`, `package.json`, `provider/index`, `provider/models/boot-wiring`, `provider/models/model-mask`, `provider/models/model-registry`, `provider/models/provider-mirror`, `provider/provider-admin/provider-admin`, `provider/provider-health/provider-health`, `tools/zombiebd/tools-manifest`, `transport/transport-adapter`, `transport/uds-gateway`, `transport/websocket`, `fs`, `http`, `node:crypto`, `node:sqlite`, `path`।
 - `start.js` / `start.sh` — লঞ্চার (এন্ট্রি; start.js রুট ধরে নিয়ে লেখা — সরাতে ভাইয়ার সায় লাগবে)।
 - `.env.example` (১৯৯ লাইন, ১৬০ key — ধাপ ৫-এ ৩৩৪ থেকে ট্রিম; সব active KEY=value লাইন আগের মতোই, একই ক্রমে; ফেজ AD-তে `CORS_ALLOWED_ORIGINS` যোগ) — `cp .env.example .env`, তারপর key বসাও। `.env` কখনো কমিট হয় না।
 - `identity.json` — পরিচয় (ZombieCoder, v3.2.1, owner Sahon Srabon) — ফেজ O-তে নতুন বানানো।
@@ -153,7 +154,7 @@
 | `skills/` (০ js) | স্কিল ডেটা (`404__Not_Found.md`, `_instructions.md`) + `skills.db` (binary — লোকাল-শুধু, §৩ দেখো) | ফেজ ডকে উল্লেখ নেই — স্কিল ডেটা, লোডার পড়ে (ডকুমেন্ট নয়) | — (js নেই) |
 | `scripts/` (১০ js) | ইনস্টলার/লঞ্চার/যাচাই স্ক্রিপ্ট (env-ensure, build, install, verify…) | ফেজ ডকে উল্লেখ নেই; ধাপ ২-এ `build.js`-র COPY_DIRS ঠিক হয়েছে (STATUS.md) | node:child_process/crypto/fs/https/os/path/sqlite + `lib/env` + `modules/data-prune.js`, `modules/edge-proxy` + `provider`, `provider/tools` |
 | `tools/` (৫ js) | চেকার/স্ক্যানার স্ক্রিপ্ট (hidden-chars, duplicates, ethics-extract…) + `tools/zombiebd/` (sanitizer, manifest, sync) + লাইভ-বুট চেক (aa/ac/ad/verify) + e2e যাচাই প্রোব (`live-verify-e2e.js`) | তৈরি: ফেজ A ধাপ ১ / শেষ বদল: VERIFY-E2E | node:fs/path/sqlite + `tools/agent` |
-| `tests/` (১১২ js) | টেস্ট — ২০টা `test-*.js` (গোনা স্যুটের অংশ; মোট ৫৩টা `test-*.js` রিপো-জুড়ে, ২,৫১৪ assert, ০ fail) + ৮৩টা `*-check.js` (join-যুগের লেগেসি চেক — অনেকগুলো thin `api.js`-এর সাথে মেলে না, গোনা স্যুটের বাইরে) + ১০টা অন্যান্য (e2e/smoke/helper/`.test.js`) — `test-app-root-check.js` দুই গ্রুপেই আছে, তাই যোগফল ১১৩ দেখালেও ফাইল ১১২টা | তৈরি: ফেজ O (`test-api-integration.js`) / শেষ বদল: ফেজ AD | `api.js`, `provider/`, `lib/`, `modules/` + node:assert/fs/http/path/sqlite… (ফাইলভেদে আলাদা — উপরের ফোল্ডারগুলো দেখো) |
+| `tests/` (১১৩ js) | টেস্ট — ২১টা `test-*.js` (গোনা স্যুটের অংশ; মোট ৫৫টা `test-*.js` রিপো-জুড়ে, ২,৬১৮ assert, ০ fail) + ৮৩টা `*-check.js` (join-যুগের লেগেসি চেক — অনেকগুলো thin `api.js`-এর সাথে মেলে না, গোনা স্যুটের বাইরে) + ১০টা অন্যান্য (e2e/smoke/helper/`.test.js`) — `test-app-root-check.js` দুই গ্রুপেই আছে, তাই যোগফল ১১৪ দেখালেও ফাইল ১১৩টা | তৈরি: ফেজ O (`test-api-integration.js`) / শেষ বদল: ফেজ AE | `api.js`, `provider/`, `lib/`, `modules/` + node:assert/fs/http/path/sqlite… (ফাইলভেদে আলাদা — উপরের ফোল্ডারগুলো দেখো) |
 
 **ধরা পড়া অসংগতি (ডকে সৎভাবে লেখা — ঠিক করা হয়নি, এই ধাপের কাজ নয়):**
 

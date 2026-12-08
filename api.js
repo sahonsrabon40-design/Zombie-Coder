@@ -131,6 +131,9 @@ const { createAgentCaller } = require("./modules/agent-call/agent-call");
 const { collectUdsPaths } = require("./transport/uds-gateway");
 // Phase U: WebSocket transport (P1 gap #71) — RFC 6455, zero-dependency.
 const { createWebSocketUpgradeHandler } = require("./transport/websocket");
+// Phase AE: transport adapter (P2 gap #68) — one place that binds
+// tcp/ws/uds and applies the shared gates.
+const { createTransportAdapter } = require("./transport/transport-adapter");
 const { compactSystemInfo } = require("./lib/system-info");
 const { getIdentity, identityMetadata } = require("./modules/system-identity");
 const { getDomainConfig, detectDomain } = require("./lib/domain-config");
@@ -1557,8 +1560,8 @@ const GIT_SYNC_CONFIG_REASONS = new Set([
   "personas-remote-unsupported",
 ]);
 
-function createServer() {
-  return http.createServer((req, res) => {
+function createHttpHandler() {
+  return (req, res) => {
     (async () => {
       const url = new URL(req.url || "/", "http://127.0.0.1");
       // Phase AD (#62): narrow CORS — an explicit origin allowlist, never
@@ -2513,7 +2516,15 @@ function createServer() {
         // Response already gone; nothing left to send.
       }
     });
-  });
+  };
+}
+
+// One handler, shared by every transport: the adapter binds it to the
+// TCP listener and (when enabled) to the UDS socket, so both serve the
+// same routes under the same auth gate. createServer() stays as the
+// thin wrapper for callers that only need a listening server.
+function createServer() {
+  return http.createServer(createHttpHandler());
 }
 
 // ─── Boot ──────────────────────────────────────────────────────────────
@@ -2536,6 +2547,10 @@ async function main() {
     // checkout. The setup dir, DATA_DIR and friends all hang off this one
     // root, so a test gateway writes its editor config into its temp dir.
     paths.appRoot = resolveRuntimePaths(process.env).appRoot;
+    // Phase AE (#68): the UDS candidates are resolved once here, from
+    // the single resolver against appRoot — the "setup" step and the
+    // transport adapter both read this list, never recompute it.
+    paths.udsPaths = collectUdsPaths(process.env, paths.appRoot);
     const dataDir = process.env.DATA_DIR
       ? path.resolve(process.env.DATA_DIR)
       : path.join(APP_ROOT, "data");
@@ -2579,13 +2594,12 @@ async function main() {
       } catch (_) {
         identity = null;
       }
-      const udsPaths = collectUdsPaths(process.env, paths.appRoot);
       const setup = createAutoSetup({
         projectDir: paths.appRoot,
         identity,
         appUrl: process.env.APP_URL || "",
         port: Number(process.env.PORT || DEFAULTS.PORT),
-        udsPath: udsPaths[0] || undefined,
+        udsPath: paths.udsPaths[0] || undefined,
       });
       const results = setup.autoSetupConfig();
       setup.printSetupReport(results);
@@ -2730,6 +2744,30 @@ async function main() {
       (state.cors.refused.length ? ", " + state.cors.refused.length + " refused" : "") + ")";
   });
 
+  // Phase AE (#68): the transport adapter — one place that binds every
+  // transport (TCP listener, WS upgrade on it, optional UDS socket) and
+  // applies the shared gates. The HTTP handler itself is attached in
+  // main(), after createServer(); this step only builds the adapter
+  // from the pieces that exist at boot (the CORS gate, the resolved
+  // UDS paths, the opt-in flag). UDS stays off unless
+  // TRANSPORT_UDS_ENABLED says yes — fail-closed, and the open
+  // bind-vs-remove decision is NOT decided here.
+  bootStep("transport", () => {
+    let raw = "";
+    try {
+      raw = resolveSetting("TRANSPORT_UDS_ENABLED", { db: state.db, allowEmpty: true }).value;
+    } catch (_) {
+      raw = "";
+    }
+    if (!raw) raw = process.env.TRANSPORT_UDS_ENABLED || DEFAULTS.TRANSPORT_UDS_ENABLED || "";
+    state.transport = createTransportAdapter({
+      cors: state.cors,
+      udsPaths: paths.udsPaths,
+      udsEnabled: raw,
+    });
+    return state.transport.describeLine();
+  });
+
   bootStep("health", () => {
     state.health = createProviderHealth({});
     // Phase Y (#20): the provider admin needs the DB + health ledger.
@@ -2807,20 +2845,24 @@ async function main() {
   if (!Number.isFinite(state.port) || state.port <= 0) {
     throw new Error("invalid PORT: " + process.env.PORT);
   }
-  const server = createServer();
-  // Phase U: WebSocket upgrade on the same HTTP server (auth first —
-  // an unauthenticated upgrade is rejected, never an anonymous session).
-  server.on("upgrade", createWebSocketUpgradeHandler({
-    authenticate: (headers) => state.auth.authenticate(headers),
-    resolveWorkingDir: (user, slug) => resolveWsWorkingDir(user, slug),
-    executeMcpTool: (workingDir, tool, args) => executeWsMcpTool(workingDir, tool, args),
-    streamChat: (msg, user, onDelta) => streamWsChat(msg, user, onDelta),
-  }));
-  await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(state.port, state.host, resolve);
+  // Phase AE (#68): the adapter owns the listeners. The HTTP handler
+  // is built once and shared by TCP and (when enabled) UDS; the WS
+  // upgrade goes through the adapter's origin gate, then the same
+  // auth-first upgrade handler as before (Phase U).
+  const httpHandler = createHttpHandler();
+  const server = http.createServer(httpHandler);
+  state.transport.attach(server, {
+    httpHandler,
+    wsUpgradeHandler: createWebSocketUpgradeHandler({
+      authenticate: (headers) => state.auth.authenticate(headers),
+      resolveWorkingDir: (user, slug) => resolveWsWorkingDir(user, slug),
+      executeMcpTool: (workingDir, tool, args) => executeWsMcpTool(workingDir, tool, args),
+      streamChat: (msg, user, onDelta) => streamWsChat(msg, user, onDelta),
+    }),
   });
+  const bound = await state.transport.listen(server, { host: state.host, port: state.port });
   bootLog("listen", "ok", "http://" + state.host + ":" + state.port +
+    (bound.uds ? " + uds " + bound.uds : " (uds off)") +
     " — GET /health, POST /v1/chat/completions, POST /v1/mission", Date.now() - t0);
   console.log("[BOOT] auth: on — /health and / are public; all other routes need a Bearer session or x-api-key.");
   return server;
@@ -2833,4 +2875,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { main, createServer, handleChat, handleChatStream, handleMission, handleConnect, connectFileRefused, parseConnectRequireApiKey, callModel, callModelStream, runChatLoop, state };
+module.exports = { main, createServer, createHttpHandler, handleChat, handleChatStream, handleMission, handleConnect, connectFileRefused, parseConnectRequireApiKey, callModel, callModelStream, runChatLoop, state };

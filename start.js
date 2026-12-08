@@ -836,8 +836,14 @@ function getDefaultConfig() {
     serverPort: Number(process.env.SERVER_PORT) || Number(process.env.PORT) || Number(DEFAULTS.PORT),
     udsPort: Number(process.env.UDS_PORT) || Number(DEFAULTS.UDS_PORT),
     udsPath:
-      require("./transport/uds-gateway").collectUdsPaths(process.env, process.cwd())[0] ||
-      path.join(resolveRuntimePaths(process.env).tmpDir, "mcp.sock"),
+      // Phase AE (#68): the socket resolves against the checkout root
+      // (__dirname), never the shell's cwd — the old process.cwd()
+      // wrote /tmp/zombiecoder/mcp.sock when start.js ran from /tmp,
+      // contradicting the APP_ROOT rule above (line 46-48). Same
+      // resolver as lib/env.js and the api.js boot "setup" step; the
+      // fallback is the canonical default, not the tmp dir.
+      require("./transport/uds-gateway").collectUdsPaths(process.env, __dirname)[0] ||
+      path.join(__dirname, DEFAULTS.UDS),
     workingDir: process.cwd(),
     homeDir: userHomeDir(),
     createdAt: new Date().toISOString(),

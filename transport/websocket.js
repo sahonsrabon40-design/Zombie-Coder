@@ -467,6 +467,18 @@ function createWebSocketUpgradeHandler(deps) {
           socket.destroy();
         } catch (_) {}
       });
+      // An upgraded socket is detached from the HTTP server: when the
+      // peer goes away Node fires "end" but never "close", so the
+      // socket — and the adapter's registry entry for it — leak, and
+      // server.close() waits for it forever (Phase AE: found by the
+      // transport adapter's connection registry; a minimal 101-only
+      // handler reproduces it, destroy-on-end fixes it). Destroy on
+      // "end" so the close is real.
+      socket.on("end", () => {
+        try {
+          socket.destroy();
+        } catch (_) {}
+      });
       socket.on("close", () => {
         closed = true;
       });

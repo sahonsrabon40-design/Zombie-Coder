@@ -132,7 +132,7 @@ const { collectUdsPaths } = require("./transport/uds-gateway");
 // Phase U: WebSocket transport (P1 gap #71) — RFC 6455, zero-dependency.
 const { createWebSocketUpgradeHandler } = require("./transport/websocket");
 const { compactSystemInfo } = require("./lib/system-info");
-const { getIdentity } = require("./modules/system-identity");
+const { getIdentity, identityMetadata } = require("./modules/system-identity");
 const { getDomainConfig, detectDomain } = require("./lib/domain-config");
 const { loadAgents } = require("./modules/agents");
 const { loadAgentFiles } = require("./agent/index");
@@ -1073,6 +1073,9 @@ async function executeWsMcpTool(workingDir, tool, args) {
     const tools = state.mcp.getAllExternalTools();
     const hit = tools.find((t) => t.name === tool || t.fullName === tool);
     if (hit) {
+      // Phase Q: an admin-disabled tool is off everywhere, not just on
+      // the chat path — the builtin branch above already checks this.
+      if (state.usage && !state.usage.isToolEnabled(hit.name)) return { error: "tool-disabled" };
       const r = await state.mcp.callExternalTool(hit.serverName, hit.name, a);
       if (r && Array.isArray(r.content)) return { content: r.content };
       return { error: "tool-failed" };
@@ -2751,6 +2754,15 @@ async function main() {
     state.sessions = createSessionRegistry({
       dataDir: paths.dataDir,
       writeLockLog: (entry) => state.lockLog && state.lockLog.writeLockLog(entry),
+      // VERIFY-E2E fix (2026-12-06): the registry's defaults left every
+      // session's metadata.system_identity an empty object — the identity
+      // was never wired in, so an archived session could not say which
+      // system produced it (the module's own comment promises it does).
+      // Same pattern as modules/project-memory.js.
+      identityMetadata,
+      systemIdentityCore: () => {
+        try { return getIdentity(); } catch (_) { return {}; }
+      },
     });
     state.sessionStore = new SessionStore({ archiveDir: path.join(paths.dataDir, "sessions") });
     state.mcp = new MCPClientManager(() => {});

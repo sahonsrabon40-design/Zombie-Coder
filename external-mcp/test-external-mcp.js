@@ -19,7 +19,7 @@ const clientsFile = path.join(tmpDir, "mcp-clients.json");
 process.env.EXTERNAL_MCP_CONFIG = serversFile;
 process.env.MCP_CLIENTS_FILE = clientsFile;
 
-const { validateRemoteUrl, addRemoteServer, removeRemoteServer, getStatus } = require("./external-mcp");
+const { validateRemoteUrl, addRemoteServer, removeRemoteServer, getStatus, loadAll } = require("./external-mcp");
 
 let passed = 0;
 let failed = 0;
@@ -116,6 +116,46 @@ async function mainTest() {
   check("remove of a missing name is 404-shaped", (await removeRemoteServer("phase-t-mcp")).error === "remote-not-found");
   check("remove rejects a bad name", (await removeRemoteServer("Bad Name!")).error === "invalid-name");
   check("getStatus still works", Array.isArray(getStatus()));
+
+  // ── Phase AM (#112): getStatus() never leaks a path or a credential ──
+  // A fresh servers.json: one stdio entry whose script does not exist
+  // (the child dies fast — the error must not name the script path),
+  // one remote entry whose URL carries userinfo and whose token must
+  // never surface in any row.
+  const amDir = path.join(tmpDir, "phase-am");
+  fs.mkdirSync(amDir, { recursive: true });
+  const amScript = path.join(amDir, "no-such-server.js");
+  const amToken = "phase-am-secret-token-xyz";
+  fs.writeFileSync(serversFile, JSON.stringify({ servers: [
+    { name: "phase-am-stdio", transport: "stdio", script: amScript, autoConnect: true },
+    { name: "phase-am-remote", transport: "http", url: "http://phase-am-user:phase-am-pass@127.0.0.1:" + MCP_PORT + "/mcp", token: amToken, autoConnect: true },
+  ] }, null, 2), "utf8");
+  await loadAll();
+  const amStatus = getStatus();
+  const stdioRow = amStatus.find((s) => s.name === "phase-am-stdio");
+  check("stdio row exists", !!stdioRow);
+  check("stdio row reports url stdio, no path", stdioRow && stdioRow.url === "stdio");
+  check("stdio row is error status", stdioRow && stdioRow.status === "error");
+  check("stdio row error is a string", stdioRow && typeof stdioRow.error === "string" && stdioRow.error.length > 0);
+  check("stdio row error has no script path", stdioRow && stdioRow.error.indexOf(amScript) === -1);
+  check("stdio row error has no tmp path", stdioRow && stdioRow.error.indexOf(tmpDir) === -1);
+  const remoteRow = amStatus.find((s) => s.name === "phase-am-remote");
+  check("remote row exists", !!remoteRow);
+  check("remote row is connected", remoteRow && remoteRow.status === "connected");
+  check("remote row url has no userinfo", remoteRow && remoteRow.url === "http://127.0.0.1:" + MCP_PORT + "/mcp");
+  check("remote row has no token field", remoteRow && remoteRow.token === undefined);
+  check("remote row lists its tool", remoteRow && remoteRow.tools === 1);
+  check("no status row carries the token", JSON.stringify(amStatus).indexOf(amToken) === -1);
+  check("no status row carries the script path", JSON.stringify(amStatus).indexOf(amScript) === -1);
+  // getStatus() builds fresh rows: mutating a returned row must not
+  // corrupt the module's own state (same copy-proof as cors describe()).
+  if (stdioRow) {
+    stdioRow.url = "MUTATED";
+    stdioRow.error = "MUTATED";
+  }
+  const amStatusAgain = getStatus();
+  const stdioAgain = amStatusAgain.find((s) => s.name === "phase-am-stdio");
+  check("getStatus returns fresh rows (mutation does not stick)", stdioAgain && stdioAgain.url === "stdio" && stdioAgain.error !== "MUTATED");
 
   mcpServer.close();
   fs.rmSync(tmpDir, { recursive: true, force: true });

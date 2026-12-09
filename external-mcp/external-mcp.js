@@ -263,6 +263,39 @@ function parseToolName(fullName) {
   return { server: fullName.slice(0, idx), tool: fullName.slice(idx + 2) };
 }
 
+// ─── Read-projection scrubbing (Phase AM, gap #112) ───────────
+// getStatus() is served by public routes (/api/mcp-remote,
+// /api/mcp-external) as well as admin ones, so a row may never carry
+// a credential or a server-side path:
+//   - a stdio row reports url "stdio", never "stdio:<script path>";
+//   - a stdio error names the server, not its script path;
+//   - a remote URL never carries userinfo (loadFromFolder does not
+//     validate servers.json URLs the way addRemoteServer does —
+//     validateRemoteUrl rejects credentials, the file loader never
+//     did). Tokens and stdio env stay inside the module: no row
+//     field carries them.
+function scrubRemoteUrl(url) {
+  const raw = String(url || "");
+  try {
+    const parsed = new URL(raw);
+    if (parsed.username || parsed.password) {
+      parsed.username = "";
+      parsed.password = "";
+      return parsed.toString();
+    }
+  } catch (_) {
+    // Not a parseable URL: nothing to strip reliably, return as-is.
+  }
+  return raw;
+}
+
+function scrubStdioError(error, script, name) {
+  if (!error) return null;
+  const out = String(error);
+  if (!script) return out;
+  return out.split(script).join(name);
+}
+
 // ─── Server status list (for /api/mcp-external) ──────────────
 function getStatus() {
   const rows = manager
@@ -271,7 +304,7 @@ function getStatus() {
         .filter((s) => httpNames.has(s.name))
         .map((s) => ({
           name: s.name,
-          url: s.url,
+          url: scrubRemoteUrl(s.url),
           transport: s.transport || "http",
           status: s.status,
           // listServers() already returns tools as a COUNT, not an array.
@@ -283,12 +316,12 @@ function getStatus() {
   for (const entry of stdioServers.values()) {
     rows.push({
       name: entry.name,
-      url: "stdio:" + entry.script,
+      url: "stdio",
       transport: "stdio",
       status: entry.status,
       tools: entry.tools.length,
       lastSeen: entry.lastSeen,
-      error: entry.error || null,
+      error: scrubStdioError(entry.error, entry.script, entry.name),
     });
   }
   return rows;

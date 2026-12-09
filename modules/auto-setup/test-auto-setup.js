@@ -16,6 +16,7 @@ const {
   writeJSONSafe,
   CONFIG_FILES,
   DEFAULT_TOOLS,
+  MCP_TIMEOUT_MS,
 } = require("./auto-setup");
 
 let passed = 0;
@@ -32,6 +33,11 @@ function check(name, cond) {
 function tmpDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "zc-auto-setup-"));
 }
+
+// Phase AM (#112): the MCP config timeout is one constant, exported
+// so GET /api/config/mcp reports the same value auto-setup writes
+// into .missionbarisal/mcp-config.json — never a second literal.
+check("MCP_TIMEOUT_MS exported as the single timeout source", MCP_TIMEOUT_MS === 300000);
 
 function readJson(file) {
   return JSON.parse(fs.readFileSync(file, "utf8"));

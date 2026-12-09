@@ -566,4 +566,5 @@ module.exports = {
   SETUP_DIR_NAME,
   CONFIG_FILES,
   DEFAULT_TOOLS,
+  MCP_TIMEOUT_MS,
 };

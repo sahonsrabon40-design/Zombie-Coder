@@ -109,7 +109,7 @@ const { initNoteStore } = require("./lib/note-store");
 // requires only wire them into the thin entry.
 const { antiDoteMonitor } = require("./modules/anti-dote");
 const { ensureServerWorkspace, registerWorkspace } = require("./modules/workspace-adapter");
-const { ensureSyllabus } = require("./modules/syllabus");
+const { ensureSyllabus, readSyllabus } = require("./modules/syllabus");
 const { interpret: interpretWebInput, WEB_CHANNEL, WebSurfaceError } = require("./modules/web/web-interpreter");
 // Phase Q: usage tracking (P1 gap #22) + tool on/off store (#93) + admin
 // observability (#92/#95/#127).
@@ -134,6 +134,7 @@ const { createWebSocketUpgradeHandler } = require("./transport/websocket");
 // Phase AE: transport adapter (P2 gap #68) — one place that binds
 // tcp/ws/uds and applies the shared gates.
 const { createTransportAdapter } = require("./transport/transport-adapter");
+const { createPusher } = require("./modules/pusher/pusher");
 const { compactSystemInfo } = require("./lib/system-info");
 const { getIdentity, identityMetadata } = require("./modules/system-identity");
 const { getDomainConfig, detectDomain } = require("./lib/domain-config");
@@ -145,7 +146,6 @@ const { SessionStore } = require("./modules/sessions");
 const { createWorkingDirManager } = require("./modules/web/working-dir");
 const { createNodeFsSeam } = require("./modules/web/node-fs-seam");
 const { createProjectMemory } = require("./modules/project-memory");
-const { readSyllabus } = require("./modules/syllabus");
 const { workspaceFingerprint, readTextCached, ensureWorkspacePaths } = require("./modules/workspace");
 const { MCPClientManager } = require("./external-mcp/mcp-client");
 const externalMcp = require("./external-mcp/external-mcp");
@@ -208,6 +208,7 @@ const state = {
   gitRuntime: null,  // git content sync (Phase AA: gap #45, admin-triggered only)
   lockLog: null,     // lock log (Phase AC: gap #60, daily JSON files in LOCK_DIR)
   cors: null,        // CORS origin allowlist (Phase AD: gap #62, explicit allowlist + loopback self-origin)
+  pusher: null,      // in-house SSE pusher (Phase AF: gap #72, GET /api/events, channel mission-barisal)
   setup: null,       // Phase X auto-setup results (gap #10, .missionbarisal files)
   connectRequireApiKey: true, // Phase V (#132): read at boot from CONNECT_REQUIRE_API_KEY, default true
   providerAdmin: null, // Phase Y (#20): provider admin (save/test/sync/delete)
@@ -1185,11 +1186,17 @@ async function handleMission(body, usageCtx, contextCtx) {
   const budget = selection.budget;
   const counter = { callsUsed: 0, maxCalls: budget.maxCalls };
   const text = String(input);
+  // Phase AF (#72): mission progress is pushed to SSE subscribers of
+  // the mission channel (in-house pusher, same events as the old
+  // Pusher.com client). A push never throws and never breaks the
+  // mission — a failed push is a returned reason, not an error here.
+  if (state.pusher) await state.pusher.pushLog("start", "mission started: " + selection.agents.join(", "));
 
   // Phase 1: each selected agent answers once (parallel in the live server).
   const phase1 = [];
   const realNames = realModelNames();
   for (const agentId of selection.agents) {
+    if (state.pusher) await state.pusher.pushAgentStatus(agentId, "working");
     const called = await callModel(agentId, [{ role: "user", content: text }], counter, undefined, { usage: usageCtx, context: contextCtx });
     if (!called.ok) {
       return { status: 503, body: { error: called.reason, agentId, agents: selection.agents, callsUsed: counter.callsUsed } };
@@ -1200,6 +1207,7 @@ async function handleMission(body, usageCtx, contextCtx) {
     saveAgentTurn(agentId, contextCtx, text, answer);
     phase1.push({ agentId, answer, codeIssues: verifyCodeClaims(answer, realNames) });
   }
+  if (state.pusher) await state.pusher.pushLog("phase", "phase1 done: " + phase1.length + " agents");
 
   // Phase 2: debate, then challenge. Bounded by the round constants AND
   // by the call ceiling; whichever hits first stops it.
@@ -1260,6 +1268,12 @@ async function handleMission(body, usageCtx, contextCtx) {
     },
   );
   const final = resolvedFinal.text;
+  // Phase AF (#72): the mission's output and stats go to the channel
+  // as well, so a watching client sees the end without polling.
+  if (state.pusher) {
+    await state.pusher.pushOutput(final);
+    await state.pusher.pushDone({ callsUsed: counter.callsUsed, maxCalls: budget.maxCalls, agents: selection.agents });
+  }
   return {
     status: 200,
     body: {
@@ -1653,6 +1667,7 @@ function createHttpHandler() {
             "GET /api/tools/manifest", "GET /api/normalize-list", "POST /api/normalize",
             "GET /api/sessions", "GET /api/sessions/{id}", "GET /api/clients",
             "GET /api/syllabus?project=<slug>", "GET /api/ssot?project=<slug>", "GET /api/memory?project=<slug>",
+            "GET /api/events (SSE push, auth required)",
             "GET /api/mcp-clients", "GET /api/mcp-remote", "GET /api/mcp-external",
             "POST /api/connect",
             "GET /api/admin/mcp-connections", "GET /api/config", "POST /api/config", "GET /api/verify-session",
@@ -2130,6 +2145,27 @@ function createHttpHandler() {
           }
         }
         sendJson(res, 200, { ok: true, clients: Array.from(byClient.values()) });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/events") {
+        // Phase AF (#72): in-house SSE push — subscribe to the mission
+        // channel. The handler gate above already 401s without auth, so
+        // only an authenticated user ever reaches this route; the pusher
+        // itself also requires the user (no anonymous subscriber). The
+        // stream stays open until the client disconnects, and the
+        // pusher unsubscribes it then — no leaked subscriber. Only the
+        // one channel exists; anything else is 400, never a silent
+        // subscription to nothing.
+        if (!state.pusher) {
+          sendJson(res, 503, { error: "pusher-unavailable" });
+          return;
+        }
+        const channel = url.searchParams.get("channel") || "mission-barisal";
+        const sub = state.pusher.subscribe(res, { user, channel });
+        if (!sub.ok) {
+          sendJson(res, sub.reason === "unknown-channel" ? 400 : 503, { error: sub.reason });
+          return;
+        }
         return;
       }
       if (req.method === "GET" && url.pathname === "/api/normalize-list") {
@@ -2766,6 +2802,34 @@ async function main() {
       udsEnabled: raw,
     });
     return state.transport.describeLine();
+  });
+
+  // Phase AF (#72): the in-house SSE pusher — the local equivalent of
+  // the old Pusher.com client (same five function names, same channel
+  // and events, delivered to authenticated local subscribers instead
+  // of api-<cluster>.pusher.com). Caps are env SSOT (lib/env.js
+  // DEFAULTS), read the same way as the transport flag above.
+  bootStep("pusher", () => {
+    let maxSub = "";
+    let maxQ = "";
+    try {
+      maxSub = resolveSetting("PUSHER_MAX_SUBSCRIBERS", { db: state.db, allowEmpty: true }).value;
+    } catch (_) {
+      maxSub = "";
+    }
+    try {
+      maxQ = resolveSetting("PUSHER_MAX_QUEUE", { db: state.db, allowEmpty: true }).value;
+    } catch (_) {
+      maxQ = "";
+    }
+    if (!maxSub) maxSub = process.env.PUSHER_MAX_SUBSCRIBERS || DEFAULTS.PUSHER_MAX_SUBSCRIBERS || "";
+    if (!maxQ) maxQ = process.env.PUSHER_MAX_QUEUE || DEFAULTS.PUSHER_MAX_QUEUE || "";
+    state.pusher = createPusher({
+      sanitize: sanitizeAnswer,
+      maxSubscribers: Number(maxSub),
+      maxQueue: Number(maxQ),
+    });
+    return "pusher ready (in-house SSE, channel mission-barisal)";
   });
 
   bootStep("health", () => {

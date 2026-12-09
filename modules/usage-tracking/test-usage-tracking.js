@@ -19,12 +19,13 @@ function check(name, cond) {
 const db = new DatabaseSync(":memory:");
 const usage = createUsageTracker(db);
 
-// The 14 named functions exist.
+// The 14 named functions exist (+ 3 Phase AI readers).
 for (const fn of [
   "trackModelUsage", "trackAgentUsage", "trackProviderUsage", "trackToolUsage",
   "trackDomainRequest", "getUsageStats", "recordProviderStat", "recordModelStat",
   "recordAgentStat", "recordSessionTouch", "recordRequestLog", "loadUsageFromDb",
   "dbRun", "getProviderStat",
+  "listSessionLog", "listRecentRequests", "countAgentCalls",
 ]) {
   check("exports " + fn, typeof usage[fn] === "function");
 }
@@ -94,6 +95,45 @@ check("setToolEnabled rejects a non-boolean", usage.setToolEnabled("get_time", "
 const overrides = usage.listToolOverrides();
 check("listToolOverrides returns the override", overrides.length === 1 && overrides[0].tool === "get_time" && overrides[0].enabled === true);
 check("listToolStats returns the rows", usage.listToolStats().length === 2);
+
+// Phase AI (#94): the session-log readers — newest first, limit
+// honoured, bad limit throws (fail-closed), rows carry only the
+// table's own columns (no IP, no user agent, no secret).
+const freshUsage = createUsageTracker(new DatabaseSync(":memory:"));
+check("countAgentCalls is 0 on a fresh tracker", freshUsage.countAgentCalls() === 0);
+check("listSessionLog is empty on a fresh tracker", freshUsage.listSessionLog(5).length === 0);
+check("listRecentRequests is empty on a fresh tracker", freshUsage.listRecentRequests(5).length === 0);
+usage.recordSessionTouch("user-1", "chat");
+usage.recordSessionTouch("user-2", "mission");
+usage.recordSessionTouch("user-1", "chat");
+usage.recordRequestLog({ route: "chat", agentId: "code-guru", model: "some-model", provider: "custom_1", status: "ok", ms: 10, userId: "user-1" });
+usage.recordRequestLog({ route: "mission", agentId: "code-guru", model: "some-model", provider: "custom_1", status: "ok", ms: 20, userId: "user-2" });
+const sessions = usage.listSessionLog(10);
+check("listSessionLog returns the rows", sessions.length === 4);
+check("listSessionLog is newest first", sessions[0].route === "chat" && sessions[0].user_id === "user-1" && sessions[1].route === "mission");
+check("listSessionLog honours the limit", usage.listSessionLog(2).length === 2 && usage.listSessionLog(1)[0].route === "chat");
+check(
+  "session log row has only its own columns",
+  sessions.every((r) => Object.keys(r).sort().join(",") === "at,id,route,user_id")
+);
+const recent = usage.listRecentRequests(10);
+check("listRecentRequests returns the rows", recent.length === 3);
+check("listRecentRequests is newest first", recent[0].route === "mission" && recent[1].route === "chat");
+check("listRecentRequests honours the limit", usage.listRecentRequests(1).length === 1);
+function throwsInvalidLimit(fn) {
+  try {
+    fn();
+    return false;
+  } catch (e) {
+    return e && e.message === "invalid limit";
+  }
+}
+check("listSessionLog rejects 0", throwsInvalidLimit(() => usage.listSessionLog(0)));
+check("listSessionLog rejects a negative limit", throwsInvalidLimit(() => usage.listSessionLog(-1)));
+check("listSessionLog rejects a fraction", throwsInvalidLimit(() => usage.listSessionLog(1.5)));
+check("listSessionLog rejects a string limit", throwsInvalidLimit(() => usage.listSessionLog("3")));
+check("listRecentRequests rejects 0", throwsInvalidLimit(() => usage.listRecentRequests(0)));
+check("countAgentCalls sums agent_stats", usage.countAgentCalls() === 2);
 
 console.log("\npassed=" + passed + " failed=" + failed);
 if (failed > 0) {

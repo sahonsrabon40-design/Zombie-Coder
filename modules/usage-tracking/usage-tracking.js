@@ -266,6 +266,34 @@ function createUsageTracker(db) {
     return db.prepare("SELECT * FROM tool_stats ORDER BY calls DESC").all();
   }
 
+  // Phase AI (#94): the session-log reader. The route reads the log
+  // through these — never raw SQL in api.js, never an invented row.
+  // A bad limit fails closed (throw) instead of silently clamping:
+  // the route validates first and answers 400, so a throw here
+  // means a caller bug, not a client value.
+  function validLimit(limit) {
+    return Number.isSafeInteger(limit) && limit > 0;
+  }
+
+  function listSessionLog(limit) {
+    if (!validLimit(limit)) throw new Error("invalid limit");
+    return db.prepare(
+      "SELECT id, at, user_id, route FROM session_log ORDER BY id DESC LIMIT ?"
+    ).all(limit);
+  }
+
+  function listRecentRequests(limit) {
+    if (!validLimit(limit)) throw new Error("invalid limit");
+    return db.prepare(
+      "SELECT id, at, route, agent, model, provider, status, ms, user_id FROM request_log ORDER BY id DESC LIMIT ?"
+    ).all(limit);
+  }
+
+  function countAgentCalls() {
+    const row = db.prepare("SELECT COALESCE(SUM(calls), 0) AS c FROM agent_stats").get();
+    return row ? row.c : 0;
+  }
+
   return {
     dbRun,
     recordProviderStat,
@@ -285,6 +313,9 @@ function createUsageTracker(db) {
     isToolEnabled,
     listToolOverrides,
     listToolStats,
+    listSessionLog,
+    listRecentRequests,
+    countAgentCalls,
   };
 }
 

@@ -58,7 +58,9 @@ async function mainTest() {
   const userKey = user.apiKey;
 
   // A session + a project, so the session/project routes have real data.
-  const session = state.sessions.createSession("client-1", "test-editor", "127.0.0.1");
+  // Phase AO: the session belongs to the test user — GET
+  // /api/sessions/{id} only answers its owner (or an admin).
+  const session = state.sessions.createSession(user.user.id, "test-editor", "127.0.0.1");
   check("registry session created", !!session && !!session.id);
   const proj = await state.workingDir.createProject({ name: "api-integration-test" });
   const projDir = proj.workingDir;
@@ -130,7 +132,7 @@ async function mainTest() {
   // GET /api/clients.
   const clients = await get("/api/clients", userKey);
   check("clients 200", clients.status === 200 && Array.isArray(clients.body.clients) &&
-    clients.body.clients.some((c) => c.client_id === "client-1" && c.sessions >= 1));
+    clients.body.clients.some((c) => c.client_id === user.user.id && c.sessions >= 1));
 
   // GET /api/syllabus, /api/ssot, /api/memory (project-scoped).
   const syl = await get("/api/syllabus?project=api-integration-test", userKey);

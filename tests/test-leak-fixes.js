@@ -105,7 +105,9 @@ async function mainTest() {
   const userKey = user.apiKey;
 
   // A session carrying identifying data (H4), and a project (M3).
-  const session = state.sessions.createSession("client-1", "test-editor", "203.0.113.7", null, {
+  // Phase AO: the session belongs to the test user — GET
+  // /api/sessions/{id} only answers its owner (or an admin).
+  const session = state.sessions.createSession(user.user.id, "test-editor", "203.0.113.7", null, {
     working_dir: "/home/someone/secret-shop",
     user_agent: "TestAgent/1.0",
     device_info: "Pixel 8",

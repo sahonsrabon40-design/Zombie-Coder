@@ -159,8 +159,12 @@ async function mainTest() {
   const stats = await get("/api/admin/stats", adminKey);
   check("stats totals requests 1", stats.body.totals.requests === 1);
   check("stats totals tokens 1 + 1", stats.body.totals.tokensIn === 1 && stats.body.totals.tokensOut === 1);
-  const modelRow = (stats.body.models || []).find((m) => m.model === REAL_MODEL);
+  // Phase AO: the stats rows carry the model ALIAS now, never the
+  // real name — the row is found by alias, and the whole body is
+  // checked clean below.
+  const modelRow = (stats.body.models || []).find((m) => m.model === ALIAS);
   check("model stats recorded", !!modelRow && modelRow.calls === 1 && modelRow.tokens_in === 1 && modelRow.tokens_out === 1);
+  check("stats body carries no real model name", !JSON.stringify(stats.body).includes(REAL_MODEL));
   const agentRow = (stats.body.agents || []).find((a) => a.agent === "code-guru");
   check("agent stats recorded", !!agentRow && agentRow.calls === 1);
   const providerRow = (stats.body.providers || []).find((p) => p.provider === "custom_1");

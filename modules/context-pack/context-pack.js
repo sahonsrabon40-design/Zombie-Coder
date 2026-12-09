@@ -26,7 +26,12 @@ const MEMORY_ENTRY_MAX_CHARS = 500;
 
 function trimText(text, budget) {
   const s = typeof text === "string" ? text.trim() : "";
-  if (!s || !Number.isFinite(budget) || budget <= 0) return s;
+  // Phase AP (audit D-21): a budget of 0 (or an unusable one) means the
+  // layer is OFF — it used to return the whole text, so "off" silently
+  // meant "unlimited" and a full file flowed into the prompt. Every
+  // caller passes a finite budget (layers default upstream), so no
+  // caller depends on budget 0 meaning "full text".
+  if (!s || !Number.isFinite(budget) || budget <= 0) return "";
   if (s.length <= budget) return s;
   return s.slice(0, Math.max(0, budget - 18)) + "\n...[context cut]";
 }

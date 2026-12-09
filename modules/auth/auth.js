@@ -133,6 +133,23 @@ function createAuth(opts) {
     return rows.map(publicUser);
   }
 
+  // Phase AP (DB-first P0, audit D-05): at least one enabled admin must
+  // always remain — deleting or demoting/disabling the last one would
+  // lock every admin out with no way back. The guard lives here, next
+  // to the mutation, so no route can forget it.
+  function countEnabledAdmins() {
+    const row = db.prepare(
+      "SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND enabled = 1"
+    ).get();
+    return row ? row.n : 0;
+  }
+
+  function isLastEnabledAdmin(id) {
+    const row = db.prepare("SELECT * FROM users WHERE id = ?").get(id);
+    if (!row || row.role !== "admin" || row.enabled !== 1) return false;
+    return countEnabledAdmins() <= 1;
+  }
+
   function updateUser(id, patch) {
     const row = db.prepare("SELECT * FROM users WHERE id = ?").get(id);
     if (!row) return { ok: false, reason: "unknown-user" };
@@ -154,6 +171,13 @@ function createAuth(opts) {
       values.push(patch.enabled ? 1 : 0);
     }
     if (sets.length === 0) return { ok: true, user: publicUser(row) };
+    // Phase AP (audit D-05): the guard runs AFTER validation, BEFORE
+    // the write — a bad role is still 400, never 409.
+    const demotes = patch && patch.role !== undefined && patch.role !== "admin";
+    const disables = patch && patch.enabled !== undefined && !patch.enabled;
+    if ((demotes || disables) && isLastEnabledAdmin(id)) {
+      return { ok: false, reason: "last-admin" };
+    }
     values.push(id);
     db.prepare("UPDATE users SET " + sets.join(", ") + " WHERE id = ?").run(...values);
     const updated = db.prepare("SELECT * FROM users WHERE id = ?").get(id);
@@ -163,6 +187,7 @@ function createAuth(opts) {
   function deleteUser(id) {
     const row = db.prepare("SELECT * FROM users WHERE id = ?").get(id);
     if (!row) return { ok: false, reason: "unknown-user" };
+    if (isLastEnabledAdmin(id)) return { ok: false, reason: "last-admin" };
     db.prepare("DELETE FROM sessions WHERE user_id = ?").run(id);
     db.prepare("DELETE FROM users WHERE id = ?").run(id);
     return { ok: true };

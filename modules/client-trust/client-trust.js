@@ -106,6 +106,20 @@ function hasLeak(text) {
   return null;
 }
 
+// Phase AP (audit D-06): the scrub half of the sendJson fail-closed.
+// Every match of a leak pattern is replaced by a placeholder, so the
+// response stays usable (same status, same shape) while the internal
+// detail never reaches the wire. A global copy of each pattern is used
+// — replace with a non-global regex would scrub only the first hit.
+function scrubLeak(text) {
+  let value = String(text);
+  for (const pattern of LEAK_PATTERNS) {
+    const flags = pattern.flags.includes("g") ? pattern.flags : pattern.flags + "g";
+    value = value.replace(new RegExp(pattern.source, flags), "[redacted]");
+  }
+  return value;
+}
+
 // Validates a version-info contract and returns a normalized copy.
 // Throws ClientTrustError on the first problem — fail closed, at
 // construction time, so a bad contract can never be checked against.
@@ -566,4 +580,5 @@ module.exports = {
   domainMatches,
   createTrustChecker,
   hasLeak,
+  scrubLeak,
 };

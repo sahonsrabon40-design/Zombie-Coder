@@ -519,4 +519,8 @@ module.exports = {
   isLiteralIp,
   addRemoteServer,
   removeRemoteServer,
+  // Phase AP (D-10/D-27): the URL userinfo scrub, shared with api.js
+  // (GET /api/admin/mcp-connections) and start.js (startup-config.json)
+  // so there is one definition of "a URL without credentials".
+  scrubRemoteUrl,
 };

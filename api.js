@@ -79,7 +79,7 @@ const {
 } = require("./provider/provider-admin/provider-admin");
 const { resolveModel } = require("./provider/models/model-registry");
 const { checkLeak, stripRealNames } = require("./provider/models/model-mask");
-const { hasLeak } = require("./modules/client-trust/client-trust");
+const { hasLeak, scrubLeak } = require("./modules/client-trust/client-trust");
 const { configForId, chat, chatStream, setDatabase } = require("./provider/index");
 const {
   routeSingle,
@@ -142,7 +142,8 @@ const { createPusher } = require("./modules/pusher/pusher");
 const { compactSystemInfo } = require("./lib/system-info");
 const { getIdentity, identityMetadata } = require("./modules/system-identity");
 const { getDomainConfig, detectDomain } = require("./lib/domain-config");
-const { loadAgents } = require("./modules/agents");
+const { loadAgents, resolveAgent, syncAgentPersonas } = require("./modules/agents");
+const adminRoutes = require("./lib/admin-routes");
 const { loadAgentFiles } = require("./agent/index");
 const { manifest: toolsManifest } = require("./tools/zombiebd/tools-manifest");
 const createSessionRegistry = require("./lib/session-registry");
@@ -158,6 +159,12 @@ const { resolveSetting, ConfigError, getRuntimeConfig, getRuntimeValue, setRunti
 
 const VERSION = require("./package.json").version;
 const APP_ROOT = __dirname;
+
+// Phase AP (D-04): the admin-routes module tracks disabled models in a
+// Set it owns via ctx. Seeded from the DB at boot (models WHERE
+// enabled = 0) so a restart does not forget a disable; the module
+// updates it on every POST /api/admin/models toggle.
+const adminDisabledModels = new Set();
 
 // Providers boot reads models from. The list is built by
 // provider-admin.buildEnvProviders (builtins in provider/defaults.js
@@ -296,14 +303,34 @@ function stripAgent(a) {
   return out;
 }
 
+// Phase AP (audit D-10): a connected MCP server entry with its URL
+// scrubbed of credentials and its free-form error dropped. The URL
+// keeps scheme+host+path so an admin can still identify the server;
+// userinfo (https://user:TOKEN@host/...) and internal error text can
+// never leave on this route, even to an admin.
+function stripMcpServer(s) {
+  const out = {
+    name: s.name,
+    transport: s.transport,
+    status: s.status,
+    tools: s.tools,
+    lastSeen: s.lastSeen,
+  };
+  if (typeof s.url === "string" && s.url) {
+    const scrubbed = externalMcp.scrubRemoteUrl(s.url);
+    if (scrubbed) out.url = scrubbed;
+  }
+  return out;
+}
+
 // A provider error is provider-controlled text (it can hold a model name,
 // a URL or a path), so it is never sent to a client. Only our own fixed
 // codes are public; anything else becomes "provider-failed" (gap: M1).
 // The raw error stays server-side (health ledger + boot log).
 const SAFE_REASONS = new Set([
   "call-budget-exceeded", "model-not-found", "model-not-in-db",
-  "model-not-served", "unknown-agent", "no-healthy-provider",
-  "empty-agent-answer", "provider-failed",
+  "model-not-served", "unknown-agent", "agent-disabled",
+  "no-healthy-provider", "empty-agent-answer", "provider-failed",
 ]);
 function publicReason(reason) {
   return SAFE_REASONS.has(reason) ? reason : "provider-failed";
@@ -420,17 +447,15 @@ function loadAgentsSafe() {
   }
 }
 
+// Phase AP (DB-first, audit D-01): the persona comes from the DB row
+// first (modules/agents.js resolveAgent); agent/*.js is only the
+// fallback when no DB row exists. The old code required the agent file
+// and never read the DB, so an admin-edited persona never reached a
+// chat call. A disabled agent throws AgentError (ZC_AGENT_DISABLED) —
+// resolveAgentModel turns that into a refusal before any provider call.
 function loadAgentPrompt(agentId) {
-  try {
-    const mod = require("./agent/" + agentId + ".js");
-    if (mod && typeof mod.persona === "string" && mod.persona.trim()) return mod.persona;
-  } catch (e) {
-    // No agent file: fall through to the minimal prompt below.
-  }
-  const p = state.personas[agentId];
-  if (!p) throw new Error("unknown agent: " + agentId);
-  return "You are " + p.name + " (" + p.id + "). Role: " + p.role +
-    ". Domain: " + p.domain + ". Answer from evidence; say when unsure.";
+  const resolved = resolveAgent(agentId, { db: state.db });
+  return resolved.persona;
 }
 
 // Phase R: resolve the context for a chat/mission call — which project's
@@ -528,20 +553,32 @@ function saveAgentTurn(agentId, contextCtx, input, answer) {
 }
 
 function resolveAgentModel(agentId) {
-  const persona = state.personas[agentId];
-  if (!persona) return { ok: false, reason: "unknown-agent", agentId };
-  const resolved = resolveModel({
+  // Phase AP (DB-first, audit D-02): the model comes from the DB row
+  // first (modules/agents.js resolveAgent: DB model, else agent file,
+  // else AGENT_MODEL env, else null). The old code read
+  // state.personas[agentId].modelReal — the persona JSON — so an
+  // admin-edited model never reached a chat call.
+  let resolved;
+  try {
+    resolved = resolveAgent(agentId, { db: state.db });
+  } catch (e) {
+    if (e && e.code === "ZC_AGENT_DISABLED") {
+      return { ok: false, reason: "agent-disabled", agentId };
+    }
+    return { ok: false, reason: "unknown-agent", agentId };
+  }
+  const settled = resolveModel({
     served: state.served,
-    preferred: persona.modelReal,
+    preferred: resolved.model || null,
     envModel: process.env.ZC_MODEL,
   });
-  if (!resolved.ok) {
-    return { ok: false, reason: "model-not-found", agentId, model: persona.modelReal };
+  if (!settled.ok) {
+    return { ok: false, reason: "model-not-found", agentId, model: resolved.model || null };
   }
   const row = state.db
     .prepare("SELECT name, api_model FROM models WHERE name = ? AND enabled = 1")
-    .get(resolved.model);
-  if (!row) return { ok: false, reason: "model-not-in-db", agentId, model: resolved.model };
+    .get(settled.model);
+  if (!row) return { ok: false, reason: "model-not-in-db", agentId, model: settled.model };
   // The provider is picked per attempt by callModel (provider-health fallback),
   // not here: several providers can serve the same model name.
   return { ok: true, agentId, model: row.name, apiModel: row.api_model || row.name };
@@ -1531,7 +1568,10 @@ async function handleConnect(body, req) {
 }
 
 // ─── HTTP ──────────────────────────────────────────────────────────────
-function readBody(req) {
+// Phase AP (D-04): the raw body reader, shared by readBody and the
+// admin-routes ctx (which parses the JSON itself). Same size cap, same
+// errors — only the parse moved out.
+function readRawBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
@@ -1544,28 +1584,48 @@ function readBody(req) {
       }
       chunks.push(c);
     });
-    req.on("end", () => {
-      try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"));
-      } catch (e) {
-        reject(new Error("invalid-json"));
-      }
-    });
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
     req.on("error", reject);
   });
 }
 
+function readBody(req) {
+  return readRawBody(req).then((raw) => {
+    try {
+      return JSON.parse(raw || "{}");
+    } catch (e) {
+      throw new Error("invalid-json");
+    }
+  });
+}
+
 function sendJson(res, status, obj) {
-  const body = JSON.stringify(obj);
+  let body = JSON.stringify(obj);
+  let sendStatus = status;
   // Defense in depth (gap: L7): the client-trust leak check runs on every
   // error response. An error body must never hold an internal path, a bind
-  // address or a DB filename; a hit here is logged server-side so the
-  // leak is found even if a fixed-code fix above missed one.
+  // address or a DB filename. Phase AP (audit D-06): a hit used to be
+  // only console.warned while the leaking body was still sent — a warn
+  // is not a defense. The leaking parts are now scrubbed in place, so
+  // the response stays usable (same status, same shape) while the
+  // internal detail never reaches the wire. Scrub-then-recheck is the
+  // fail-closed layer: if anything still matches after the scrub, the
+  // body is replaced by a generic 500. The first version of this fix
+  // replaced every leaking body with 500 outright — that broke a real
+  // contract (a dead provider endpoint must answer 502, test-phase-y),
+  // so scrub-first is the correction, not a weakening.
   if (status >= 400) {
     const leak = hasLeak(body);
-    if (leak) console.warn("[LEAK] error response matches " + leak + ": " + body.slice(0, 200));
+    if (leak) {
+      console.warn("[LEAK] error response matches " + leak + ": " + body.slice(0, 200));
+      body = scrubLeak(body);
+      if (hasLeak(body)) {
+        body = JSON.stringify({ error: "internal-error" });
+        sendStatus = 500;
+      }
+    }
   }
-  res.writeHead(status, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
+  res.writeHead(sendStatus, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
   res.end(body);
 }
 
@@ -1648,6 +1708,32 @@ function createHttpHandler() {
           return null;
         }
       };
+
+      // ── Phase AP (D-04): gateway-owned DB mutation routes live in
+      // lib/admin-routes.js (GET/POST /api/admin/agents, DELETE
+      // /api/admin/agents/:id, POST /api/admin/models). The module
+      // carries its own admin check; the ctx below supplies only what
+      // api.js owns — auth, DB, the live agent list, the disabled-model
+      // set. A non-matching path returns false and the chain continues.
+      if (adminRoutes.isRoutingRoute(url.pathname, req.method)) {
+        const adminCtx = {
+          readBody: readRawBody,
+          jsonResponse: (r, status, obj) => sendJson(r, status, obj),
+          adminAuthorized: (r) => {
+            const a = state.auth.authenticate(r.headers);
+            return !!(a.ok && a.user && a.user.role === "admin");
+          },
+          db: state.db,
+          agents: [],
+          refreshAgents: async () => {
+            const loaded = loadAgentsSafe();
+            if (!loaded.error) adminCtx.agents = loaded.agents;
+          },
+          DISABLED_MODELS: adminDisabledModels,
+          log: (level, event, fields) => console.log("[" + level + "] " + event + " " + JSON.stringify(fields || {})),
+        };
+        if (await adminRoutes.handle(adminCtx, req, res, url.pathname, req.method)) return;
+      }
 
       if (req.method === "GET" && url.pathname === "/health") {
         // Public: the provider health report here is the PUBLIC form —
@@ -1775,7 +1861,9 @@ function createHttpHandler() {
         if (req.method === "DELETE") {
           const deleted = state.auth.deleteUser(id);
           if (!deleted.ok) {
-            sendJson(res, 404, { error: deleted.reason });
+            // Phase AP (audit D-05): refusing the last admin is a
+            // conflict, not a missing user — 409, never 404.
+            sendJson(res, deleted.reason === "last-admin" ? 409 : 404, { error: deleted.reason });
             return;
           }
           sendJson(res, 200, { ok: true });
@@ -1789,7 +1877,11 @@ function createHttpHandler() {
           enabled: body.enabled,
         });
         if (!updated.ok) {
-          sendJson(res, 404, { error: updated.reason });
+          // Phase AP (audit D-05): last-admin is 409; a bad role is a
+          // client error (400), not a missing user.
+          const status = updated.reason === "last-admin" ? 409
+            : updated.reason === "bad-role" ? 400 : 404;
+          sendJson(res, status, { error: updated.reason });
           return;
         }
         sendJson(res, 200, { ok: true, user: updated.user });
@@ -1902,11 +1994,13 @@ function createHttpHandler() {
         return;
       }
       // ── Phase Y: provider admin (gap #20, admin-only, Phase T style).
-      // Routes live here directly in api.js — lib/admin-routes.js is
-      // dead code whose provider blocks called ctx functions no caller
-      // ever supplied (see the Phase Y doc). No "toggle" action: out of
-      // scope for #20. Admin-only responses MAY list upstream model ids
-      // (masking boundary, Phase Y doc); keys never appear anywhere.
+      // Provider routes live here directly in api.js; the agents/models
+      // routes live in lib/admin-routes.js, mounted above (Phase AP,
+      // audit D-04) — its provider blocks were removed in Phase Y, the
+      // remaining routes take a small ctx api.js supplies. No "toggle"
+      // action: out of scope for #20. Admin-only responses MAY list
+      // upstream model ids (masking boundary, Phase Y doc); keys never
+      // appear anywhere.
       if (req.method === "GET" && url.pathname === "/api/admin/providers") {
         if (!requireAdmin()) return;
         sendJson(res, 200, state.providerAdmin.listProviders());
@@ -2563,7 +2657,7 @@ function createHttpHandler() {
         sendJson(res, 200, {
           ok: true,
           external: externalMcp.getStatus(),
-          clients: state.mcp.listServers(),
+          clients: state.mcp.listServers().map(stripMcpServer),
         });
         return;
       }
@@ -3242,6 +3336,16 @@ async function main() {
     // a failed log write never breaks a request.
     fs.mkdirSync(paths.lockDir, { recursive: true });
     state.lockLog = createLockLog({ lockDir: paths.lockDir });
+    // Phase AP (D-04): the admin-routes module tracks disabled models
+    // in a Set; seed it from the DB so a restart does not forget a
+    // disable made through POST /api/admin/models.
+    try {
+      for (const r of state.db.prepare("SELECT provider, name FROM models WHERE enabled = 0").all()) {
+        adminDisabledModels.add(r.provider + "::" + r.name);
+      }
+    } catch (_) {
+      // models.enabled missing on an old DB — nothing disabled.
+    }
     return "models.db ready + usage tables ready + context pack ready + web search ready + user cache ready + git runtime ready + lock log ready";
   });
 
@@ -3271,6 +3375,20 @@ async function main() {
     return "models=" + result.modelsSeeded + " stale=" + result.staleModelsDeleted +
       " agents=" + result.agentsSeeded +
       " rules=" + result.rulesSeeded + " served=" + state.served.length;
+  });
+
+  bootStep("agents-repair", () => {
+    // Phase AP (DB-first, audit D-03): the seed above inserts missing
+    // agent rows only and never repairs. The known corruption — a row
+    // whose persona is the expertise text — is repaired here, from the
+    // agent files. It never touches model or priority: those are the
+    // admin's. A repair failure never breaks the boot; the row stays
+    // as-is and the log says so.
+    const result = syncAgentPersonas(state.db, loadAgentFiles(), {
+      log: (level, event, fields) => console.log("[BOOT] agents-repair " + level + " " + event + " " + JSON.stringify(fields || {})),
+    });
+    if (!result.ok) return "repair skipped (" + (result.error || "unknown") + ")";
+    return "inserted=" + result.inserted + " repaired=" + result.repaired + " kept=" + result.kept;
   });
 
   bootStep("notes", () => {

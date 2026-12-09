@@ -75,17 +75,28 @@ function main() {
   check("session expired", auth.verifySession(sess2.token).reason === "session-expired");
   check("issue for unknown user", !auth.issueSession("u_nope").ok);
 
-  // CRUD.
+  // CRUD. Phase AP (audit D-05): bob is the only enabled admin here,
+  // so demoting, disabling or deleting him must refuse with
+  // last-admin — the guard is the intended behavior, not a failure.
   const bob = auth.createUser({ name: "bob", role: "admin" });
   const list = auth.listUsers();
   check("list users", list.length === 2 && list.every((u) => u.apiKey === undefined && u.api_key_hash === undefined));
-  const upd = auth.updateUser(bob.user.id, { name: "bobby", role: "user" });
-  check("update user", upd.ok && upd.user.name === "bobby" && upd.user.role === "user");
+  const demoteLast = auth.updateUser(bob.user.id, { name: "bobby", role: "user" });
+  check("last admin cannot demote self", !demoteLast.ok && demoteLast.reason === "last-admin");
+  const disableLast = auth.updateUser(bob.user.id, { enabled: false });
+  check("last admin cannot disable self", !disableLast.ok && disableLast.reason === "last-admin");
+  const deleteLast = auth.deleteUser(bob.user.id);
+  check("last admin cannot be deleted", !deleteLast.ok && deleteLast.reason === "last-admin");
   check("update unknown user", !auth.updateUser("u_nope", { name: "x" }).ok);
   check("update bad role", !auth.updateUser(bob.user.id, { role: "root" }).ok);
+  // With a second admin present, bob can be demoted and deleted.
+  const carol = auth.createUser({ name: "carol", role: "admin" });
+  check("second admin created", carol.ok && carol.user.role === "admin");
+  const upd = auth.updateUser(bob.user.id, { name: "bobby", role: "user" });
+  check("update user", upd.ok && upd.user.name === "bobby" && upd.user.role === "user");
   const bobSess = auth.issueSession(bob.user.id);
   const del = auth.deleteUser(bob.user.id);
-  check("delete user", del.ok && auth.listUsers().length === 1);
+  check("delete user", del.ok && auth.listUsers().length === 2);
   check("delete revokes sessions", auth.verifySession(bobSess.token).reason === "bad-token");
   check("delete unknown user", !auth.deleteUser("u_nope").ok);
 

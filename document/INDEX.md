@@ -1,10 +1,10 @@
 # ইনডেক্স — Zombie-Coder (মাস্টার সূচি)
 
 > এক জায়গায় সবকিছু: ডকুমেন্ট (§১), মডিউল/প্যাচ রেজিস্ট্রি (§২), ফেজ টেবিল (§২-খ), GitHub-এর stale পাথ (§৩)।
-> আপডেট: ২০২৬-১২-০৯ (ফেজ AO — Fix Batch 1 Security; এখন ১০৫)। লোকাল রুট clean — ডকুমেন্ট শুধু `README.md`; GitHub-এর পুরনো কপি §৩-এ।
+> আপডেট: ২০২৬-১২-০৯ (ফেজ AP — DB-first P0 + P1 wiring; এখন ১০৬)। লোকাল রুট clean — ডকুমেন্ট শুধু `README.md`; GitHub-এর পুরনো কপি §৩-এ।
 > নিয়ম: পাথ যা আছে তাই লেখা। কোথাও "ডকে নেই" মানে সত্যিই ডকে নেই — অনুমান নয়। সংখ্যা সব গোনা (find/grep/GitHub listing দিয়ে)।
 
-## §১ ডকুমেন্ট (১০৫টা — এই INDEX.md সহ)
+## §১ ডকুমেন্ট (১০৬টা — এই INDEX.md সহ)
 
 ### document/ — গোড়া (১১টা)
 
@@ -50,7 +50,7 @@
 - `document/foundation/CONTEXT-BUDGET.md` — কনটেক্সট বাজেট — লেজার (ফেজ A ধাপ ২)
 - `document/foundation/ETHICS-MODULE-SPEC.md` — শেয়ার এথিক্স মডিউল — নকশা (ফেজ A)
 
-### document/phase/ — ফেজের ডক (৫৫টা)
+### document/phase/ — ফেজের ডক (৫৬টা)
 
 - `document/phase/PHASE-A-STEP-1-ETHICS-EXTRACTION.md` — ফেজ A ধাপ ১ — ৯ এজেন্টের এথিক্স বের করা (বিসমিল্লাহ)
 - `document/phase/PHASE-A-STEP-2-DOMAIN-METADATA.md` — ফেজ A ধাপ ২ — ডোমেইন মেটাডাটা + শেয়ার এথিক্স বাস্তবায়ন
@@ -105,6 +105,7 @@
 - `document/phase/REVIEW-LINE-BY-LINE-API.md` — line-by-line রিভিউ — api.js + lib/ + provider/ অংশ (১৭১ লাইন)
 - `document/phase/REVIEW-LINE-BY-LINE-MODULES.md` — line-by-line রিভিউ — modules/ + transport/ অংশ (৩৮২ লাইন)
 - `document/phase/PHASE-AO-FIX-BATCH-1-SECURITY.md` — ফেজ AO — Fix Batch 1 Security (রিভিউয়ের ৫টা বড় নিরাপত্তা ফাইন্ডিং: F-01 মিশন final sanitize + A-3 সেশন ownership 404 + A-4 rebind refuse + A-5 stats alias + A-6 mcp-clients ছাঁটা আকৃতি; ৫টাই true positive — নেগেটিভ কন্ট্রোলে প্রমাণ; প্রুফ `tests/test-phase-ao.js` ৩৯/৩৯ + ফুল স্যুট ৩,২৪০ + বুট `LIVE_BOOT_AO_OK`; গ্যাপ চেক বদলায়নি)
+- `document/phase/PHASE-AP-DB-FIRST-P0-P1-WIRING.md` — ফেজ AP — DB-first P0 + P1 wiring (ভাইয়ার অডিটের D-01–D-06, D-10, D-21, D-27, D-28; DB-first নিয়ম — ২০২৬-১১-৩০-এর "file wins" উল্টে গেল; D-05 শেষ admin গার্ড 409 + D-06 sendJson scrub-first + D-01/D-02 চ্যাটে `resolveAgent` DB-first + D-03 বুটে `syncAgentPersonas` + D-04 `lib/admin-routes.js` মাউন্ট + D-10 mcp-connections strip + D-21 trimText বাজেট ০ → `""` + D-27 startup-config alias + D-28 AO ডক drift ঠিক; প্রথম worker-এর ৪টা স্যুট ফেলের নির্ণয় (৩টা টেস্টের পুরনো আচরণ, ১টা কোডের regression); প্রুফ `tests/test-phase-ap.js` ৮৪/৮৪ + ফুল স্যুট ৩,৩৩৩ + বুট `LIVE_BOOT_AP_OK`; গ্যাপ চেক বদলায়নি)
 - `document/phase/STEP-3-LEAK-FIXES.md` — ধাপ ৩ — লিক ফিক্স (External-Origin Leak Fixes)
 - `document/phase/STEP-4-FINAL-VERIFICATION.md` — ধাপ ৪ — ফাইনাল ভেরিফিকেশন (পুনর্গঠন শেষ)
 

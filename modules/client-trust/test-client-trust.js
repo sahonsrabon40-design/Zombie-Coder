@@ -179,6 +179,15 @@ async function main() {
   ok(trust.hasLeak("listening on 127.0.0.1:5050") !== null, "hasLeak: bind address is a leak");
   ok(trust.hasLeak("see dist/api.js for the build") !== null, "hasLeak: dist path is a leak");
 
+  // Phase AP (audit D-06): scrubLeak removes every match of every leak
+  // pattern, so a scrubbed body passes hasLeak; clean text is untouched.
+  ok(trust.scrubLeak("all good, no path here") === "all good, no path here", "scrubLeak: clean text untouched");
+  const scrubbed = trust.scrubLeak("failed to read /home/hatch/workspace/models.db on 127.0.0.1:5050, see dist/api.js");
+  ok(scrubbed.indexOf("/home/") === -1 && scrubbed.indexOf("models.db") === -1 && scrubbed.indexOf("127.0.0.1") === -1 && scrubbed.indexOf("dist/") === -1, "scrubLeak: every leak pattern removed");
+  ok(scrubbed.indexOf("[redacted]") !== -1, "scrubLeak: matches replaced by a placeholder");
+  ok(trust.hasLeak(scrubbed) === null, "scrubLeak: scrubbed text passes hasLeak");
+  ok(trust.scrubLeak("two hits: 127.0.0.1 and 127.0.0.1 again").indexOf("127.0.0.1") === -1, "scrubLeak: repeated matches all removed");
+
   // ── checkHeaders: names are case-insensitive, extras ignored ──────
   const mixedCase = {
     "Content-Type": "application/json",

@@ -25,6 +25,7 @@ const {
 } = require("./lib/env");
 const { classifyDbError, isBusyError } = require("./lib/db-guard");
 const edgeProxy = require("./modules/edge-proxy");
+const { scrubRemoteUrl } = require("./external-mcp/external-mcp");
 
 const VERSION = "3.2.1"; // keep in sync with api.js /health version
 
@@ -616,6 +617,31 @@ function ensureDatabase() {
   }
 }
 
+// Phase AP (audit D-27): real model names never reach
+// data/startup-config.json — the file is plaintext on disk. The alias
+// map comes from the persona JSONs (modelReal -> modelId); a model
+// with no alias is dropped, never written raw. A missing or unreadable
+// personas dir yields an empty map, so every model is dropped.
+function loadModelAliases() {
+  const map = new Map();
+  try {
+    const dir = path.join(__dirname, "lib", "foundation", "personas");
+    for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".json"))) {
+      const meta = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
+      if (meta.modelReal && meta.modelId) map.set(meta.modelReal, meta.modelId);
+    }
+  } catch (_) {
+    // No aliases available: callers drop unmapped models.
+  }
+  return map;
+}
+
+function aliasModels(names, aliases) {
+  return (Array.isArray(names) ? names : [])
+    .map((n) => aliases.get(String(n).trim()))
+    .filter(Boolean);
+}
+
 function storeRuntimeConfig(envInfo) {
   try {
     const dataDir = projectDataDir();
@@ -638,7 +664,9 @@ function storeRuntimeConfig(envInfo) {
       },
     };
     
-    // Filter and store relevant env vars (exclude secrets)
+    // Filter and store relevant env vars (exclude secrets). A *_MODELS
+    // value is a list of real model names: it is written aliased, and
+    // an unmapped model is dropped, never written raw (Phase AP, D-27).
     const relevantKeys = [
       "PORT", "SERVER_PORT", "UDS", "UDS_OPENAI", "UDS_PORT", "APP_URL", "DOMAIN",
       "NOTE_ENCRYPTION_KEY", "NOTE_TTL", "MAX_NOTE_SIZE",
@@ -648,15 +676,19 @@ function storeRuntimeConfig(envInfo) {
       "MAIN_HOST", "CADDY_HTTP_PORT", "CADDY_HTTPS_PORT", "TLS_MODE",
       "EDGE_PROVIDER", "EDGE_APPLY",
     ];
-    
+    const aliases = loadModelAliases();
     for (const key of relevantKeys) {
-      if (process.env[key]) {
-        runtimeConfig.envVars[key] = key.includes("KEY") || key.includes("SECRET")
-          ? "***REDACTED***"
-          : process.env[key];
+      if (!process.env[key]) continue;
+      if (key.includes("KEY") || key.includes("SECRET")) {
+        runtimeConfig.envVars[key] = "***REDACTED***";
+      } else if (key.endsWith("_MODELS")) {
+        const aliased = aliasModels(String(process.env[key]).split(","), aliases);
+        if (aliased.length) runtimeConfig.envVars[key] = aliased.join(",");
+      } else {
+        runtimeConfig.envVars[key] = process.env[key];
       }
     }
-    
+
     // Capture custom providers
     for (const k of Object.keys(process.env)) {
       const m = k.match(/^CUSTOM_PROVIDER_(\d+)_NAME$/);
@@ -665,13 +697,13 @@ function storeRuntimeConfig(envInfo) {
         const name = process.env[k];
         runtimeConfig.providers[name] = {
           name,
-          url: process.env[`CUSTOM_PROVIDER_${n}_URL`] || "",
+          url: scrubRemoteUrl(process.env[`CUSTOM_PROVIDER_${n}_URL`] || ""),
           type: process.env[`CUSTOM_PROVIDER_${n}_TYPE`] || "openai",
           priority: process.env[`CUSTOM_PROVIDER_${n}_PRIORITY`] || "",
-          models: String(process.env[`CUSTOM_PROVIDER_${n}_MODELS`] || "")
-            .split(",")
-            .map(s => s.trim())
-            .filter(Boolean),
+          models: aliasModels(
+            String(process.env[`CUSTOM_PROVIDER_${n}_MODELS`] || "").split(","),
+            aliases,
+          ),
         };
       }
     }
@@ -1292,6 +1324,9 @@ function storeModels() {
   // Mirrors what the server boots with (CUSTOM_PROVIDER_* + built-ins).
   try {
     const providers = {};
+    // Phase AP (audit D-27): the snapshot is plaintext on disk, so
+    // model names are written as aliases and URLs without credentials.
+    const aliases = loadModelAliases();
     for (const k of Object.keys(process.env)) {
       const m = k.match(/^CUSTOM_PROVIDER_(\d+)_NAME$/);
       if (m) {
@@ -1299,13 +1334,13 @@ function storeModels() {
         const name = process.env[k];
         providers[name] = {
           name,
-          url: process.env["CUSTOM_PROVIDER_" + n + "_URL"] || "",
+          url: scrubRemoteUrl(process.env["CUSTOM_PROVIDER_" + n + "_URL"] || ""),
           type: process.env["CUSTOM_PROVIDER_" + n + "_TYPE"] || "openai",
           priority: process.env["CUSTOM_PROVIDER_" + n + "_PRIORITY"] || "",
-          models: String(process.env["CUSTOM_PROVIDER_" + n + "_MODELS"] || "")
-            .split(",")
-            .map((s) => s.trim())
-            .filter(Boolean),
+          models: aliasModels(
+            String(process.env["CUSTOM_PROVIDER_" + n + "_MODELS"] || "").split(","),
+            aliases,
+          ),
         };
       }
     }

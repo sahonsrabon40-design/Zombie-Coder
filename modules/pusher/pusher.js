@@ -264,6 +264,7 @@ function createPusher(opts) {
       subscribers: subscribers.size,
       maxSubscribers,
       maxQueue,
+      keepAliveMs,
       delivered,
       dropped,
       events,

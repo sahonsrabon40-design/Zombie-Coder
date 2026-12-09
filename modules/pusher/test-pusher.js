@@ -218,8 +218,11 @@ async function run() {
   check("the other subscriber is still there", p3.unsubscribe(s5.id), true);
 
   const d = p.describe();
-  check("describe shape (no user ids leak)", Object.keys(d).sort(), ["channel", "delivered", "dropped", "events", "maxQueue", "maxSubscribers", "subscribers"]);
+  check("describe shape (no user ids leak)", Object.keys(d).sort(), ["channel", "delivered", "dropped", "events", "keepAliveMs", "maxQueue", "maxSubscribers", "subscribers"]);
   check("describe counts", { subscribers: d.subscribers, delivered: d.delivered, events: d.events }, { subscribers: 2, delivered: 2, events: 1 });
+  check("describe keepalive is off in this test pusher", d.keepAliveMs, 0);
+  check("describe keepalive is 30s by default", createPusher({ sanitize: (t) => t }).describe().keepAliveMs, 30000);
+  check("describe keeps a custom keepalive", pusher({ keepAliveMs: 5000 }).describe().keepAliveMs, 5000);
 
   // closeAll ends every open response and empties the registry.
   const p4 = pusher();

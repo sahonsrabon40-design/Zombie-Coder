@@ -2,7 +2,9 @@
 // The lock log is the old code's JSON debug memory: daily files,
 // same entry schema, same four function names — plus stale-pending
 // reporting and three hardenings (date validation, secret-key filter
-// on details, duplicate-pending refusal). A fake clock drives the
+// on details, duplicate-pending refusal). Phase AJ (#96) adds the
+// read-time re-filter (sanitizeEntry) the GET /api/locks route runs
+// over every entry it returns. A fake clock drives the
 // stale/rotation tests; every group gets its own temp dir.
 //
 // Run: node modules/locks/test-locks.js
@@ -246,6 +248,22 @@ function freshLog(extraOpts) {
   const empty = freshLog().log.getLockStats();
   check("empty log stats total is 0", empty.total, 0);
   check("empty log summary rate is 0%", empty.summary.overall_success_rate, "0%");
+}
+
+// ── sanitizeEntry: read-time re-filter (Phase AJ, #96) ──
+{
+  const { log } = freshLog();
+  const raw = {
+    lock_id: "r-1", agent: "system", operation: "x", status: "success",
+    details: { api_key: "SECRET-AT-WRITE", password: "SECRET-RAW", note: "kept", n: 7 },
+  };
+  const clean = log.sanitizeEntry(raw);
+  check("sanitizeEntry drops secret keys", clean.details, { note: "kept", n: 7 });
+  check("sanitizeEntry does not mutate the input", raw.details.api_key, "SECRET-AT-WRITE");
+  check("sanitizeEntry keeps the other fields", clean.lock_id, "r-1");
+  check("sanitizeEntry on null is empty", log.sanitizeEntry(null), {});
+  check("sanitizeEntry on a string is empty", log.sanitizeEntry("x"), {});
+  check("sanitizeEntry on missing details is empty details", log.sanitizeEntry({ lock_id: "r-2" }).details, {});
 }
 
 console.log("\npassed=" + passed + " failed=" + failed);

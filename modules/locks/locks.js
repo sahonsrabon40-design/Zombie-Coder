@@ -351,7 +351,18 @@ function createLockLog(opts) {
     return stats;
   }
 
-  return { ensureLockDir, writeLockLog, readLockLogs, getLockStats, findStaleLocks };
+  // Phase AJ (#96): read-time re-filter. writeLockLog already drops
+  // secret keys from details, but a day file written before that
+  // filter existed (or by hand) can still hold one — a reader must
+  // never trust the file. sanitizeEntry returns a copy with the same
+  // filter applied, so the GET /api/locks route can run it over every
+  // entry it returns, including stats.latest.
+  function sanitizeEntry(entry) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return {};
+    return { ...entry, details: cleanDetails(entry.details) };
+  }
+
+  return { ensureLockDir, writeLockLog, readLockLogs, getLockStats, findStaleLocks, sanitizeEntry };
 }
 
 module.exports = { createLockLog };

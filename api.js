@@ -117,15 +117,19 @@ const { createUsageTracker } = require("./modules/usage-tracking/usage-tracking"
 // Phase R: the context pack (the tray) — the 3-layer context loader
 // (SSOT + syllabus + agent memory) + client list persistence (#29/#32/#33/#34).
 const { createContextPack } = require("./modules/context-pack/context-pack");
+// Phase AN: SSOT status (P2 gap #124) — describe what the gateway
+// actually has (read side + honest auto-SSOT partial), never invent it.
+const { describeSsotGateway, describeProjectSsot } = require("./modules/ssot-status/ssot-status");
 // Phase S: real web search (P1 gap #46) — DuckDuckGo HTML, no API key.
 const { createWebSearch } = require("./modules/web-search/web-search");
 const { createUserCache } = require("./modules/user-cache/user-cache");
 const { createGitRuntime } = require("./modules/git-runtime/git-runtime");
 const { createLockLog } = require("./modules/locks/locks");
+const { searchSessions, MAX_QUERY_LENGTH } = require("./modules/session-search/session-search");
 // Phase AD: narrow CORS (P2 gap #62) — explicit origin allowlist.
 const { createCors } = require("./modules/cors/cors");
 // Phase X: auto-setup (P2 gap #10) — .missionbarisal editor config.
-const { createAutoSetup } = require("./modules/auto-setup/auto-setup");
+const { createAutoSetup, MCP_TIMEOUT_MS } = require("./modules/auto-setup/auto-setup");
 // Phase Z: agent-call markers (P2 gap #39) — [CALL:agent-id] task [/CALL].
 const { createAgentCaller } = require("./modules/agent-call/agent-call");
 const { collectUdsPaths } = require("./transport/uds-gateway");
@@ -209,6 +213,7 @@ const state = {
   lockLog: null,     // lock log (Phase AC: gap #60, daily JSON files in LOCK_DIR)
   cors: null,        // CORS origin allowlist (Phase AD: gap #62, explicit allowlist + loopback self-origin)
   pusher: null,      // in-house SSE pusher (Phase AF: gap #72, GET /api/events, channel mission-barisal)
+  transport: null,   // transport adapter (Phase AE: gap #68; GET /api/transports reads its describePublic(), Phase AG #79)
   setup: null,       // Phase X auto-setup results (gap #10, .missionbarisal files)
   connectRequireApiKey: true, // Phase V (#132): read at boot from CONNECT_REQUIRE_API_KEY, default true
   providerAdmin: null, // Phase Y (#20): provider admin (save/test/sync/delete)
@@ -1267,7 +1272,12 @@ async function handleMission(body, usageCtx, contextCtx) {
       dispatcherTool: missionDispatcher,
     },
   );
-  const final = resolvedFinal.text;
+  // The delegated answers spliced in by resolveAgentCallsIn are raw
+  // provider text — executeAgentCall returns them unsanitized and
+  // the module's contract is that the CALLER sanitizes. Chat and WS
+  // sanitize after resolution; the mission path must too, or a real
+  // model name in a delegated answer leaks in the HTTP response.
+  const final = sanitizeAnswer(resolvedFinal.text);
   // Phase AF (#72): the mission's output and stats go to the channel
   // as well, so a watching client sees the end without polling.
   if (state.pusher) {
@@ -1665,12 +1675,16 @@ function createHttpHandler() {
             "GET /api/system", "GET /identity", "GET /api/domain", "GET /status",
             "GET /api/agents", "GET /api/admin/agents-status",
             "GET /api/tools/manifest", "GET /api/normalize-list", "POST /api/normalize",
-            "GET /api/sessions", "GET /api/sessions/{id}", "GET /api/clients",
+            "GET /api/sessions", "GET /api/sessions/search?q=<keyword>", "GET /api/sessions/{id}", "GET /api/clients",
             "GET /api/syllabus?project=<slug>", "GET /api/ssot?project=<slug>", "GET /api/memory?project=<slug>",
             "GET /api/events (SSE push, auth required)",
+            "GET /api/transports (admin only)",
+            "GET /api/pusher-config (admin only)",
+            "GET /api/admin/session-log (admin only)",
+            "GET /api/locks (admin only)",
             "GET /api/mcp-clients", "GET /api/mcp-remote", "GET /api/mcp-external",
             "POST /api/connect",
-            "GET /api/admin/mcp-connections", "GET /api/config", "POST /api/config", "GET /api/verify-session",
+            "GET /api/admin/mcp-connections", "GET /api/config", "POST /api/config", "GET /api/config/origin (admin only)", "GET /api/config/mcp (admin only)", "GET /api/admin/ssot-status?project=<slug> (admin only)", "GET /api/verify-session",
             "POST /api/mcp-remote/add", "POST /api/mcp-remote/remove",
             "POST /api/admin/git-sync",
             "WebSocket / and /ws (upgrade, auth required)",
@@ -1813,7 +1827,22 @@ function createHttpHandler() {
       // Phase N — its gap row was stale, fixed in the gap check.
       if (req.method === "GET" && url.pathname === "/api/admin/stats") {
         if (!requireAdmin()) return;
-        sendJson(res, 200, { ok: true, ...state.usage.getUsageStats() });
+        // Phase AO: the stats rows carry real model names
+        // (model_stats keys + request_log.model). Alias them the
+        // same way /api/admin/session-log does — a model with no
+        // alias drops the field, never the row, so totals still
+        // reconcile and no real name leaves the server.
+        const stats = state.usage.getUsageStats();
+        const aliasModelField = (rows) => (rows || []).map((row) => {
+          const out = { ...row };
+          const alias = modelAlias(row.model);
+          if (alias) out.model = alias;
+          else delete out.model;
+          return out;
+        });
+        stats.models = aliasModelField(stats.models);
+        stats.recentRequests = aliasModelField(stats.recentRequests);
+        sendJson(res, 200, { ok: true, ...stats });
         return;
       }
       if (req.method === "GET" && url.pathname === "/api/admin/tools") {
@@ -2064,10 +2093,89 @@ function createHttpHandler() {
         });
         return;
       }
+      if (req.method === "GET" && url.pathname === "/api/sessions/search") {
+        // Phase AK (#104): session search. The old route
+        // (zombiebd-copy/api.js:16792) answered GET
+        // /api/sessions/search?q=keyword with no auth at all and
+        // searched the project-memory store archives (store.search)
+        // or a sessions _index.json fallback — keyword match over
+        // archived session text. The thin equivalent searches the
+        // live session registry (readSessions) — the one store, no
+        // copy, no archive index — and only over the stripped
+        // public shape, so the match never sees IP or metadata.
+        // Auth is fail-closed: the handler gate above already 401s
+        // without a key. Scoping is per-user: a non-admin caller
+        // sees only sessions whose client_id is their own user id
+        // (the same client_id match Phase V /api/connect uses);
+        // an admin sees all. The old anonymous access is NOT
+        // restored. The model field is the alias (modelAlias);
+        // a session whose model has no alias drops the field
+        // (stripAgent's fail-closed rule), so a search can never
+        // surface a real model name — and q matches the alias,
+        // never the real name. ?q= is the old param (missing or
+        // empty matches everything in scope, as the old empty
+        // keyword did); over MAX_QUERY_LENGTH chars is 400
+        // (invalid-query). ?limit= bounds the returned rows
+        // (default = the env SSOT SESSION_SEARCH_LIMIT, which is
+        // also the max); a non-integer, zero, negative or
+        // over-max limit is 400 (invalid-limit), never clamped
+        // silently. No agent filter: the old route had none, and
+        // agent_id lives in server-side metadata, which never
+        // leaves the server.
+        const q = url.searchParams.get("q") || "";
+        if (q.length > MAX_QUERY_LENGTH) {
+          sendJson(res, 400, { error: "invalid-query" });
+          return;
+        }
+        const maxLimit = sizeLimit("SESSION_SEARCH_LIMIT");
+        let limit = maxLimit;
+        const limitRaw = url.searchParams.get("limit");
+        if (limitRaw !== null) {
+          if (!/^\d+$/.test(limitRaw)) {
+            sendJson(res, 400, { error: "invalid-limit" });
+            return;
+          }
+          limit = Number(limitRaw);
+          if (!Number.isSafeInteger(limit) || limit < 1 || limit > maxLimit) {
+            sendJson(res, 400, { error: "invalid-limit" });
+            return;
+          }
+        }
+        const isAdmin = user && user.role === "admin";
+        const scoped = state.sessions.readSessions().filter((s) => isAdmin || s.client_id === user.id);
+        const stripped = scoped.map((s) => {
+          const out = stripSession(s);
+          if (out.model) {
+            const alias = modelAlias(out.model);
+            if (alias) out.model = alias;
+            else delete out.model;
+          }
+          return out;
+        });
+        const matched = searchSessions(stripped, q);
+        sendJson(res, 200, {
+          ok: true,
+          query: q,
+          results: matched.slice(0, limit),
+          count: Math.min(matched.length, limit),
+          total: matched.length,
+          limit,
+        });
+        return;
+      }
       const sessionIdMatch = req.method === "GET" && url.pathname.match(/^\/api\/sessions\/([^/]+)$/);
       if (sessionIdMatch) {
         const found = state.sessions.readSessions().find((s) => s.id === sessionIdMatch[1]);
         if (!found) {
+          sendJson(res, 404, { error: "session-not-found", id: sessionIdMatch[1] });
+          return;
+        }
+        // Phase AO: a non-admin sees only their own sessions — the
+        // same client_id match /api/sessions/search uses. Another
+        // user's session looks exactly like a missing one (404),
+        // never a different error that would reveal it exists.
+        const isAdmin = user && user.role === "admin";
+        if (!isAdmin && (!user || found.client_id !== user.id)) {
           sendJson(res, 404, { error: "session-not-found", id: sessionIdMatch[1] });
           return;
         }
@@ -2114,9 +2222,21 @@ function createHttpHandler() {
         return;
       }
       if (req.method === "GET" && url.pathname === "/api/mcp-clients") {
+        // Phase AO: listServers() carries raw server URLs (which
+        // may hold credentials) and internal error text. The old
+        // route answered any authed user, and the integration test
+        // still calls it with a user key — so non-admins get the
+        // stripped shape (name/transport/status/tools/lastSeen
+        // only); admins keep the full shape, as on
+        // /api/admin/mcp-connections.
+        const isAdmin = user && user.role === "admin";
+        const servers = state.mcp.listServers().map((s) => (isAdmin ? s : {
+          name: s.name, transport: s.transport, status: s.status,
+          tools: s.tools, lastSeen: s.lastSeen,
+        }));
         sendJson(res, 200, {
           ok: true,
-          servers: state.mcp.listServers(),
+          servers,
           tools: state.mcp.getAllExternalTools(),
         });
         return;
@@ -2166,6 +2286,261 @@ function createHttpHandler() {
           sendJson(res, sub.reason === "unknown-channel" ? 400 : 503, { error: sub.reason });
           return;
         }
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/transports") {
+        // Phase AG (#79): the live transport inventory. Admin-only:
+        // the old code served this route to the admin panel alone
+        // (zombiebd-copy/tests/admin-chat-e2e-check.js panel routes,
+        // always with the admin token), and listener state (ports,
+        // UDS state, connection counts) is server internals — the
+        // same reason /api/domain is admin-only. The handler gate
+        // above already 401s without auth; requireAdmin adds 403
+        // for a non-admin user. Fail-closed: without a booted
+        // adapter there is no inventory to report (503, never an
+        // invented one). The body is the adapter's describePublic()
+        // projection plus the pusher's describe() — no absolute
+        // paths (the old route leaked working_dir, bound_path and
+        // curl commands with PROJECT_ROOT; M4 forbids that here),
+        // no provider or model names (routing targets, not
+        // transports — the old route's providers block is
+        // deliberately not carried over), no secrets. gRPC/stdio/
+        // HTTPS from the old route are not listed: this gateway
+        // binds no such listener, and the inventory reports only
+        // what the adapter actually owns.
+        if (!requireAdmin()) return;
+        if (!state.transport) {
+          sendJson(res, 503, { error: "transport-unavailable" });
+          return;
+        }
+        sendJson(res, 200, {
+          ok: true,
+          generated_at: new Date().toISOString(),
+          transports: state.transport.describePublic(),
+          pusher: state.pusher ? state.pusher.describe() : null,
+        });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/pusher-config") {
+        // Phase AH (#88): the in-house pusher's public config.
+        // Admin-only: the old route answered the admin panel alone
+        // (zombiebd-copy/tests/admin-chat-e2e-check.js panel routes,
+        // always with the admin token), and listener state (caps,
+        // live subscriber count) is server internals — the same
+        // reason /api/transports is admin-only. The handler gate
+        // above already 401s without auth; requireAdmin adds 403
+        // for a non-admin user. Fail-closed: without a booted
+        // pusher there is no config to report (503, never an
+        // invented one). The old body was Pusher.com's key +
+        // cluster (zombiebd-copy/api.js:13501) — that integration
+        // is gone (Phase AF removed the dead PUSHER_* keys), so no
+        // key or cluster is returned here: the client connects to
+        // the SSE endpoint below, on this same server, with its
+        // own auth. Everything in the body comes from the live
+        // pusher's describe() plus the fixed endpoint path and
+        // the pusher's own event names — no secret, no absolute
+        // path, no provider or model name.
+        if (!requireAdmin()) return;
+        if (!state.pusher) {
+          sendJson(res, 503, { error: "pusher-unavailable" });
+          return;
+        }
+        const d = state.pusher.describe();
+        sendJson(res, 200, {
+          ok: true,
+          generated_at: new Date().toISOString(),
+          enabled: true,
+          transport: "sse",
+          endpoint: "/api/events",
+          channel: d.channel,
+          events: Object.values(state.pusher.EVENTS),
+          maxSubscribers: d.maxSubscribers,
+          maxQueue: d.maxQueue,
+          keepAliveMs: d.keepAliveMs,
+          subscribers: d.subscribers,
+          delivered: d.delivered,
+          dropped: d.dropped,
+          eventsSent: d.events,
+        });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/admin/session-log") {
+        // Phase AI (#94): the session-log reader. The old route
+        // answered the admin panel alone (zombiebd-copy/api.js:13716,
+        // admin gate), returning session_log rows (LIMIT 100) + recent
+        // request_log rows (LIMIT 50) + the live session count + the
+        // lifetime agent-call total — so the thin equivalent is
+        // requireAdmin(). The handler gate above already 401s without
+        // auth; requireAdmin adds 403 for a non-admin user.
+        // Fail-closed: without a booted usage tracker there is no log
+        // to read (503, never an invented one). The rows come from the
+        // existing session_log / request_log tables through the usage
+        // tracker — the route keeps no copy. The old table held
+        // editor/agent/model/provider/user_agent per session; ours
+        // holds only at/user_id/route (Phase Q), so there is no user
+        // agent or IP to leak. request_log rows DO hold the real model
+        // name, so each row's model is replaced by its alias
+        // (modelAlias) and omitted when no alias exists — the same
+        // fail-closed rule as stripAgent. Provider stays: it is a
+        // routing id, and the admin stats/providers routes already
+        // list it. ?limit= bounds the session rows (default = the env
+        // SSOT SESSION_LOG_LIMIT, which is also the max); a
+        // non-integer, zero, negative or over-max limit is 400, never
+        // clamped silently. Recent rows are always
+        // SESSION_LOG_RECENT_LIMIT.
+        if (!requireAdmin()) return;
+        if (!state.usage) {
+          sendJson(res, 503, { error: "usage-unavailable" });
+          return;
+        }
+        const maxLimit = sizeLimit("SESSION_LOG_LIMIT");
+        let limit = maxLimit;
+        const limitRaw = url.searchParams.get("limit");
+        if (limitRaw !== null) {
+          if (!/^\d+$/.test(limitRaw)) {
+            sendJson(res, 400, { error: "invalid-limit" });
+            return;
+          }
+          limit = Number(limitRaw);
+          if (!Number.isSafeInteger(limit) || limit < 1 || limit > maxLimit) {
+            sendJson(res, 400, { error: "invalid-limit" });
+            return;
+          }
+        }
+        const sessions = state.usage.listSessionLog(limit);
+        const recent = state.usage.listRecentRequests(sizeLimit("SESSION_LOG_RECENT_LIMIT")).map((r) => {
+          const out = {
+            id: r.id, at: r.at, route: r.route, agent: r.agent,
+            provider: r.provider, status: r.status, ms: r.ms, user_id: r.user_id,
+          };
+          const alias = modelAlias(r.model);
+          if (alias) out.model = alias;
+          return out;
+        });
+        let active = null;
+        try {
+          active = state.sessions ? state.sessions.readSessions().length : null;
+        } catch (_) {
+          active = null;
+        }
+        sendJson(res, 200, {
+          ok: true,
+          generated_at: new Date().toISOString(),
+          limit,
+          sessions,
+          recent,
+          active,
+          agent_calls: state.usage.countAgentCalls(),
+        });
+        return;
+      }
+      if (req.method === "GET" && (url.pathname === "/api/locks" || url.pathname.startsWith("/api/locks/"))) {
+        // Phase AJ (#96): the lock-log reader. The old route
+        // (zombiebd-copy/api.js:13824) answered with three shapes —
+        // /api/locks (latest 50 + stats), /api/locks/stats,
+        // /api/locks/YYYY-MM-DD — and read the daily JSON files
+        // directly, with no auth at all. The thin equivalent keeps
+        // the three shapes but is admin-only: the handler gate above
+        // already 401s without auth, requireAdmin adds 403 for a
+        // non-admin user, because lock entries carry session ids and
+        // input previews. The old anonymous access is NOT restored
+        // — fail-closed. Fail-closed: without a booted lock log there
+        // is nothing to read (503, never invented). Entries come from
+        // the existing lock-log module (readLockLogs/getLockStats) —
+        // the route keeps no copy. The module filters secret keys
+        // from details at write time; the route re-applies the same
+        // filter at read time (sanitizeEntry) so a day file written
+        // before the filter still cannot leak. A real model name in
+        // an entry is replaced by its alias (modelAlias) and omitted
+        // when no alias exists — the same fail-closed rule as
+        // stripAgent; the same masking runs over every free-text
+        // field that could name a model (error, input_preview, and
+        // string detail values) and over the error strings inside
+        // stats, through stripRealNames. Provider stays: it is a
+        // routing id, and the admin stats/providers routes already
+        // list it. ?limit= bounds the base route's latest entries
+        // (default = the env SSOT LOCK_LOG_LIMIT, which is also the
+        // max); a non-integer, zero, negative or over-max limit is
+        // 400, never clamped silently. The date is validated
+        // strictly (YYYY-MM-DD and a real calendar date); anything
+        // else is 400, never a path escape — readLockLogs itself
+        // only joins a validated date.
+        if (!requireAdmin()) return;
+        if (!state.lockLog) {
+          sendJson(res, 503, { error: "lock-log-unavailable" });
+          return;
+        }
+        const isRealDate = (s) => {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+          const d = new Date(s + "T00:00:00.000Z");
+          return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+        };
+        const map = realToAliasMap();
+        const maskText = (v) => (typeof v === "string" ? stripRealNames(v, map) : v);
+        const maskEntry = (e) => {
+          const out = state.lockLog.sanitizeEntry(e);
+          const alias = modelAlias(out.model);
+          if (alias) out.model = alias;
+          else delete out.model;
+          // Free-text fields can name a real model too — mask them.
+          if (typeof out.error === "string") out.error = maskText(out.error);
+          if (typeof out.input_preview === "string") out.input_preview = maskText(out.input_preview);
+          if (out.details && typeof out.details === "object") {
+            const d = {};
+            for (const [k, v] of Object.entries(out.details)) d[k] = maskText(v);
+            out.details = d;
+          }
+          return out;
+        };
+        const maskStats = (s) => {
+          const stats = { ...s, latest: (s.latest || []).map(maskEntry) };
+          for (const a of Object.values(stats.by_agent || {})) {
+            if (Array.isArray(a.errors)) a.errors = a.errors.map((x) => stripRealNames(String(x), map));
+          }
+          for (const h of Object.values(stats.agent_health || {})) {
+            if (Array.isArray(h.recent_errors)) h.recent_errors = h.recent_errors.map((x) => stripRealNames(String(x), map));
+          }
+          return stats;
+        };
+        const generated_at = new Date().toISOString();
+        const tail = url.pathname === "/api/locks" ? "" : url.pathname.slice("/api/locks/".length);
+        if (tail === "stats") {
+          sendJson(res, 200, { ok: true, generated_at, stats: maskStats(state.lockLog.getLockStats()) });
+          return;
+        }
+        if (tail) {
+          if (!isRealDate(tail)) {
+            sendJson(res, 400, { error: "invalid-date" });
+            return;
+          }
+          const locks = state.lockLog.readLockLogs(tail).map(maskEntry);
+          sendJson(res, 200, { ok: true, generated_at, date: tail, locks, count: locks.length });
+          return;
+        }
+        const maxLimit = sizeLimit("LOCK_LOG_LIMIT");
+        let limit = maxLimit;
+        const limitRaw = url.searchParams.get("limit");
+        if (limitRaw !== null) {
+          if (!/^\d+$/.test(limitRaw)) {
+            sendJson(res, 400, { error: "invalid-limit" });
+            return;
+          }
+          limit = Number(limitRaw);
+          if (!Number.isSafeInteger(limit) || limit < 1 || limit > maxLimit) {
+            sendJson(res, 400, { error: "invalid-limit" });
+            return;
+          }
+        }
+        const all = state.lockLog.readLockLogs();
+        sendJson(res, 200, {
+          ok: true,
+          generated_at,
+          limit,
+          total: all.length,
+          latest: all.slice(-limit).reverse().map(maskEntry),
+          stats: maskStats(state.lockLog.getLockStats()),
+          details: "Use /api/locks/YYYY-MM-DD for specific date, /api/locks/stats for summary",
+        });
         return;
       }
       if (req.method === "GET" && url.pathname === "/api/normalize-list") {
@@ -2255,6 +2630,176 @@ function createHttpHandler() {
             throw e;
           }
         }
+        return;
+      }
+      // Phase AL (#111): GET /api/config/origin — the live origin
+      // config, read-only. Admin-only: the old route
+      // (zombiebd-copy/api.js:14067) was public, but its body was
+      // only the server's own origin identity + connection
+      // endpoints + tool names — the allowlist itself was never in
+      // it. The allowlist is operator config (which origins the
+      // server trusts), the same class as /api/transports and
+      // /api/pusher-config, so it is not newly exposed to the
+      // public. The handler gate above already 401s without auth;
+      // requireAdmin adds 403 for a non-admin user. Fail-closed:
+      // without a booted CORS module there is no config to report
+      // (503, never an invented one). The body is the CORS
+      // module's describe() — the route keeps no copy of the
+      // allowlist — plus the server's own origin identity (name /
+      // version / public URL, the old route's core; the URL falls
+      // back to http://localhost:<PORT> exactly as the old code
+      // did). No mutation exists on this path: POST falls through
+      // to the 404 at the end of the handler, and the allowlist is
+      // read once at boot from CORS_ALLOWED_ORIGINS — changing it
+      // means changing that setting and restarting. No secret, no
+      // IP, no provider or model name: allowed/refused/app_origin
+      // are operator-typed origins, and the fixed rules are module
+      // behavior, not data. The old route's tools list is
+      // deliberately not carried over — GET /api/tools/manifest
+      // already serves it.
+      if (req.method === "GET" && url.pathname === "/api/config/origin") {
+        if (!requireAdmin()) return;
+        if (!state.cors) {
+          sendJson(res, 503, { error: "cors-unavailable" });
+          return;
+        }
+        const d = state.cors.describe();
+        sendJson(res, 200, {
+          ok: true,
+          generated_at: new Date().toISOString(),
+          server: {
+            name: "ZombieCoder",
+            version: VERSION,
+            url: d.app_origin || "http://localhost:" + state.port,
+          },
+          allowed: d.allowed,
+          app_origin: d.app_origin,
+          refused: d.refused,
+          rules: d.rules,
+          source_key: "CORS_ALLOWED_ORIGINS",
+          read_only: true,
+        });
+        return;
+      }
+      // Phase AM (#112): GET /api/config/mcp — the live MCP
+      // connection config, read-only. The old route
+      // (zombiebd-copy/api.js:14103) was public — "MCP config for
+      // remote clients", remote editors (VS Code, JetBrains, Cursor)
+      // fetching name + transport/endpoints + tools + timeout — but
+      // its body held no operator config. This route also reports
+      // the live external-MCP server list (servers.json +
+      // EXTERNAL_MCP_URLS, stdio and remote), which IS operator
+      // config — remote peer URLs, connection status, errors — the
+      // same class as /api/config/origin's allowlist, so it is
+      // admin-only like /api/transports, /api/pusher-config and
+      // /api/config/origin (requireAdmin: no key 401s above,
+      // non-admin 403 admin-role-required). The public connection
+      // info itself stays reachable without this route (GET / lists
+      // the paths, /api/version, /api/tools/manifest); a public
+      // variant needs the user's decision. Fail-closed: without a
+      // booted CORS module there is no validated public origin to
+      // report (503, never an invented one). The body is live state
+      // only — the CORS module's app_origin for the public URL
+      // (fallback http://localhost:<PORT> exactly as the old code),
+      // the manifest's tool names from the same expression, and
+      // externalMcp.getStatus() for servers (Phase AM scrubbed it
+      // at the source: stdio rows carry url "stdio" and no script
+      // path, remote URLs carry no userinfo, tokens never leave the
+      // module). No mutation exists on this path: POST falls through
+      // to the 404 at the end of the handler. The .missionbarisal
+      // mcp-config.json is deliberately not served: it holds an
+      // absolute UDS socket path, and MCP-over-UDS is not a live
+      // transport (Phase AE: -32601 mcp-over-uds-not-enabled).
+      if (req.method === "GET" && url.pathname === "/api/config/mcp") {
+        if (!requireAdmin()) return;
+        if (!state.cors) {
+          sendJson(res, 503, { error: "cors-unavailable" });
+          return;
+        }
+        const d = state.cors.describe();
+        const publicUrl = d.app_origin || "http://localhost:" + state.port;
+        const parsed = new URL(publicUrl);
+        const wsProtocol = parsed.protocol === "https:" ? "wss" : "ws";
+        sendJson(res, 200, {
+          ok: true,
+          generated_at: new Date().toISOString(),
+          name: "ZombieCoder",
+          transport: {
+            type: "http",
+            url: publicUrl + "/mcp",
+            connect: publicUrl + "/api/connect",
+          },
+          endpoints: {
+            http: publicUrl,
+            connect: publicUrl + "/api/connect",
+            ws: wsProtocol + "://" + parsed.host,
+          },
+          tools: BUILTIN_TOOLS.map((t) => t.name).concat(externalMcp.getAllTools().map((t) => t.fullName)),
+          timeout: MCP_TIMEOUT_MS,
+          servers: externalMcp.getStatus(),
+          source_keys: ["EXTERNAL_MCP_CONFIG", "EXTERNAL_MCP_URLS"],
+          read_only: true,
+        });
+        return;
+      }
+      // Phase AN (#124): GET /api/admin/ssot-status — the SSOT status,
+      // read-only. The old route (zombiebd-copy/api.js:16513) was
+      // admin-gated too, but it reported one global .zombie/SSOT.md with
+      // autoGenerate: true and leaked two absolute paths (ssotPath,
+      // scanDir). This gateway is multi-project, so the status is
+      // per-project when ?project=<slug> is given (unknown slug 404s,
+      // exactly like GET /api/ssot) and gateway-level alone otherwise —
+      // and the project is named by its slug, never its directory (the
+      // Phase R / Step 3 fingerprint rule). The body is the ssot-status
+      // module's description — the route keeps no copy: the per-project
+      // fields keep the old meanings (exists/size/modified/lines/
+      // has_project_name/has_structure) plus the short hash GET /api/ssot
+      // reports in its fingerprint, so the two routes agree. The honest
+      // part is auto_ssot: auto-SSOT (#28) is still PARTIAL —
+      // scanProject/buildTree/generateSSOT/refreshSSOT do not exist — so
+      // auto_generate is false and the missing functions are named
+      // instead of pretending the scan works; what exists is the read
+      // side (readSSOT, context-pack layer 1, budget from the live
+      // context_budget_ssot runtime value). Admin-only: SSOT status is
+      // operator state about which projects have a truth file, the same
+      // class as /api/config/mcp and /api/transports (requireAdmin: no
+      // key 401s above, non-admin 403 admin-role-required). Fail-closed:
+      // without a booted context pack there is no SSOT reader to report
+      // (503, never an invented one). No mutation exists on this path:
+      // POST falls through to the 404 at the end of the handler — a
+      // refresh/regenerate endpoint is a decision for the user, not
+      // something this route builds. No secret, no absolute path, no
+      // real model name: the SSOT content itself is never returned,
+      // only its status.
+      if (req.method === "GET" && url.pathname === "/api/admin/ssot-status") {
+        if (!requireAdmin()) return;
+        if (!state.contextPack) {
+          sendJson(res, 503, { error: "context-pack-unavailable" });
+          return;
+        }
+        let runtime = null;
+        try { runtime = getRuntimeConfig(state.db); } catch (_) { runtime = null; }
+        const gateway = describeSsotGateway({ ssotBudget: runtime ? runtime.context_budget_ssot : undefined });
+        const slug = url.searchParams.get("project");
+        let project = null;
+        if (slug) {
+          const dir = await resolveProjectDir(slug);
+          if (!dir) {
+            sendJson(res, 404, { error: "project-not-found", hint: "pass ?project=<slug> of an existing project" });
+            return;
+          }
+          project = describeProjectSsot(dir, slug);
+        }
+        sendJson(res, 200, {
+          ok: true,
+          generated_at: new Date().toISOString(),
+          project: slug || null,
+          ssot: project,
+          auto_ssot: gateway.auto_ssot,
+          context_pack: gateway.context_pack,
+          file: gateway.file,
+          read_only: true,
+        });
         return;
       }
       if (req.method === "GET" && url.pathname === "/api/verify-session") {
@@ -2382,6 +2927,13 @@ function createHttpHandler() {
           editor: "api",
           ip: req.socket && req.socket.remoteAddress ? req.socket.remoteAddress : "",
         });
+        if (!session) {
+          // Phase AO: ensureSessionForDir refuses (null) when the
+          // named session belongs to someone else — answer 404, the
+          // same as a missing session.
+          sendJson(res, 404, { error: "session-not-found", id: body.sessionId });
+          return;
+        }
         sendJson(res, 200, { ok: true, session: stripSession(session) });
         return;
       }
@@ -2852,7 +3404,8 @@ async function main() {
   bootStep("integrate", () => {
     // Phase AC (#60): the session registry finally gets a real lock
     // log instead of its default no-op — session creation is recorded
-    // in the daily lock files (gap #96 GET /api/locks stays open).
+    // in the daily lock files (read back by GET /api/locks, Phase AJ
+    // gap #96).
     state.sessions = createSessionRegistry({
       dataDir: paths.dataDir,
       writeLockLog: (entry) => state.lockLog && state.lockLog.writeLockLog(entry),
@@ -2886,11 +3439,16 @@ async function main() {
       (state.identity ? "" : " (identity.json missing — /identity 503s)");
   });
 
-  // External MCP servers: load only when configured (EXTERNAL_MCP_URLS
-  // or external-mcp/servers.json). Otherwise the list is honestly empty
-  // and no process is spawned. A load failure is soft — the gateway
-  // still boots; the routes report the error.
+  // External MCP servers: load only when configured (EXTERNAL_MCP_URLS,
+  // EXTERNAL_MCP_CONFIG, or external-mcp/servers.json). Otherwise the
+  // list is honestly empty and no process is spawned. A load failure
+  // is soft — the gateway still boots; the routes report the error.
+  // (Phase AM: EXTERNAL_MCP_CONFIG was missing here — a deployment
+  // pointing at its own server list got no MCP at boot until someone
+  // POSTed /api/mcp-remote/sync. The module reads that variable, so
+  // the boot check must honour it too.)
   const mcpConfigured = !!process.env.EXTERNAL_MCP_URLS ||
+    !!process.env.EXTERNAL_MCP_CONFIG ||
     fs.existsSync(path.join(APP_ROOT, "external-mcp", "servers.json"));
   if (mcpConfigured) {
     const tMcp = Date.now();

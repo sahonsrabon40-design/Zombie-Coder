@@ -54,8 +54,8 @@
 // close() closes the listeners; per-socket close is the socket's
 // own "close" event, which drops it from the registry.
 //
-// The connection registry is the inventory a future
-// GET /api/transports (#79, not built here) reads: one entry per
+// The connection registry is the inventory GET /api/transports
+// (#79, Phase AG) reads through describePublic(): one entry per
 // live socket, type = the listener that accepted it. A socket that
 // upgrades from tcp to ws is upserted to "ws"; an SSE stream stays
 // "tcp" (or "uds") because it is an HTTP response, not a listener.
@@ -271,6 +271,31 @@ function createTransportAdapter(opts) {
     };
   }
 
+  // Phase AG (#79): the safe projection GET /api/transports
+  // returns. describe() is the internal inventory — it carries the
+  // UDS bound path and candidate paths, which are absolute server
+  // paths and never leave the server (same rule as M4: stripSession
+  // drops archive_dir). describePublic() keeps the live state
+  // (listening, enabled, host/port, WS paths, modes, connection
+  // counts by type) and drops every path. The counts come from the
+  // registry, never invented; remote addresses stay out of them.
+  function describePublic() {
+    const d = describe();
+    const byType = { tcp: 0, ws: 0, uds: 0 };
+    for (const c of listConnections()) {
+      if (Object.prototype.hasOwnProperty.call(byType, c.type)) byType[c.type] += 1;
+    }
+    return {
+      listeners: {
+        tcp: { listening: d.listeners.tcp.listening, host: d.listeners.tcp.host, port: d.listeners.tcp.port },
+        ws: { paths: d.listeners.ws.paths.slice(), originGate: d.listeners.ws.originGate, authFirst: d.listeners.ws.authFirst },
+        uds: { enabled: d.listeners.uds.enabled, listening: d.listeners.uds.listening },
+      },
+      modes: d.modes,
+      connections: { total: d.connections, byType },
+    };
+  }
+
   // One line for the boot log: what listens, what does not.
   function describeLine() {
     const parts = ["tcp", "ws"];
@@ -304,6 +329,7 @@ function createTransportAdapter(opts) {
     listenUds,
     close,
     describe,
+    describePublic,
     describeLine,
     listConnections,
     connectionCount() {

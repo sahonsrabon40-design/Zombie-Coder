@@ -208,6 +208,14 @@ async function mainTest() {
   check("describe lists sse as http mode", d0.modes.sse.mode === "http-response");
   check("describeLine says uds off", adapter.describeLine().indexOf("uds off") !== -1);
 
+  // ── describePublic() (Phase AG, #79): the safe projection ──
+  const p0 = adapter.describePublic();
+  check("describePublic lists tcp listener", p0.listeners.tcp.listening === false && p0.listeners.tcp.port === 0);
+  check("describePublic lists ws gate", p0.listeners.ws.originGate === true && p0.listeners.ws.authFirst === true);
+  check("describePublic uds off, no paths", p0.listeners.uds.enabled === false && p0.listeners.uds.listening === false && p0.listeners.uds.paths === undefined && p0.listeners.uds.boundPath === undefined);
+  check("describePublic lists modes", p0.modes.http.handler === "single" && p0.modes.sse.mode === "http-response");
+  check("describePublic connections sum to the total", p0.connections.total === p0.connections.byType.tcp + p0.connections.byType.ws + p0.connections.byType.uds && p0.connections.byType.tcp === 0 && p0.connections.byType.uds === 0);
+
   // ── TCP listen + connection registry ──
   const bound = await adapter.listen(server, { host: "127.0.0.1", port: TEST_PORT });
   check("listen returns tcp bound", bound.tcp.host === "127.0.0.1" && bound.tcp.port === TEST_PORT);
@@ -230,6 +238,16 @@ async function mainTest() {
   raw.destroy();
   await sleep(50);
   check("registry drops the closed socket", adapter.connectionCount() === beforeRaw);
+
+  const pBeforeLive = adapter.describePublic();
+  const raw2 = net.createConnection({ host: "127.0.0.1", port: TEST_PORT });
+  await new Promise((resolve) => raw2.once("connect", resolve));
+  await sleep(50);
+  const pLive = adapter.describePublic();
+  check("describePublic tcp listening with port", pLive.listeners.tcp.listening === true && pLive.listeners.tcp.port === TEST_PORT);
+  check("describePublic counts the live tcp socket", pLive.connections.total === pBeforeLive.connections.total + 1 && pLive.connections.byType.tcp === pBeforeLive.connections.byType.tcp + 1);
+  raw2.destroy();
+  await sleep(50);
 
   // ── UDS disabled: no socket file is created ──
   const udsPathOff = path.join(TMP, "off.sock");
@@ -258,6 +276,10 @@ async function mainTest() {
   check("uds-on listen returns bound path", onBound.uds === udsPath);
   check("uds-on socket file exists", fs.existsSync(udsPath) === true);
   check("uds-on describe boundPath", onAdapter.describe().listeners.uds.boundPath === udsPath);
+  const pOn = onAdapter.describePublic();
+  check("describePublic uds-on enabled+listening", pOn.listeners.uds.enabled === true && pOn.listeners.uds.listening === true);
+  check("describePublic never leaks the socket path", JSON.stringify(pOn).indexOf(udsPath) === -1);
+  check("describePublic never leaks the temp dir", JSON.stringify(pOn).indexOf(TMP) === -1);
   check("uds-on describeLine names uds", onAdapter.describeLine().indexOf("uds (1 candidate path)") !== -1);
 
   function udsReq(pathname, headers) {

@@ -137,6 +137,27 @@ function createCors(opts) {
     return false;
   }
 
+  // Phase AL (#111): the read-only projection GET /api/config/origin
+  // serves. It reports exactly what the live gate enforces — the
+  // explicit allowlist, the APP_URL origin, and the entries refused
+  // at boot — plus the four fixed rules of this module (a wildcard is
+  // never honored, a subdomain never matches, the loopback
+  // self-origin rule, no credentialed mode). Arrays are copies: a
+  // caller can never mutate the gate's own lists through this.
+  function describe() {
+    return {
+      allowed: parsed.allowed.slice(),
+      app_origin: appOrigin || null,
+      refused: parsed.refused.slice(),
+      rules: {
+        wildcard_never_allowed: true,
+        subdomain_match: false,
+        loopback_self_origin: true,
+        credentials: false,
+      },
+    };
+  }
+
   return {
     allowed: parsed.allowed,
     refused: parsed.refused,
@@ -145,6 +166,7 @@ function createCors(opts) {
     getCorsOrigin,
     mcpOriginGate,
     logRefused,
+    describe,
   };
 }
 

@@ -207,5 +207,42 @@ check("star-only config allows nothing", starOnly.allowed, []);
 check("star-only config records the refusal", starOnly.refused, ["*"]);
 ok("star-only config refuses everything cross-origin", !starOnly.isOriginAllowed("https://a.com", fakeReq("", "x")));
 
+// --- describe() (Phase AL, gap #111) ---
+
+const emptyDesc = createCors({ allowedOrigins: "", appUrl: "" }).describe();
+check("describe empty config", emptyDesc, {
+  allowed: [],
+  app_origin: null,
+  refused: [],
+  rules: {
+    wildcard_never_allowed: true,
+    subdomain_match: false,
+    loopback_self_origin: true,
+    credentials: false,
+  },
+});
+const fullCors = createCors({
+  allowedOrigins: "https://shop.example.com, http://localhost:3000, *, not-a-url, https://shop.example.com",
+  appUrl: "https://gateway.example.com",
+});
+const fullDesc = fullCors.describe();
+check("describe allowed keeps parsed origins only", fullDesc.allowed, ["https://shop.example.com", "http://localhost:3000"]);
+check("describe app_origin is the APP_URL origin", fullDesc.app_origin, "https://gateway.example.com");
+check("describe refused lists star and bad entry", fullDesc.refused, ["*", "not-a-url"]);
+check("describe allowed matches the gate's own list", fullDesc.allowed, fullCors.allowed);
+check("describe refused matches the gate's own list", fullDesc.refused, fullCors.refused);
+check(
+  "describe rules are the module's fixed rules",
+  fullDesc.rules,
+  { wildcard_never_allowed: true, subdomain_match: false, loopback_self_origin: true, credentials: false },
+);
+ok("describe allowed is what the gate honors", fullCors.isOriginAllowed("https://shop.example.com", fakeReq("", "x")));
+ok("describe refused is never honored", !fullCors.isOriginAllowed("https://evil.example.com", fakeReq("", "x")));
+// The projection is a copy: mutating it must not touch the gate.
+fullDesc.allowed.push("https://evil.example.com");
+fullDesc.refused.push("https://x.example.com");
+check("mutating describe() output leaves the gate alone", fullCors.describe().allowed, ["https://shop.example.com", "http://localhost:3000"]);
+check("mutating describe() refused leaves the gate alone", fullCors.describe().refused, ["*", "not-a-url"]);
+
 console.log("\npassed=" + passed + " failed=" + failed);
 if (failed) process.exitCode = 1;

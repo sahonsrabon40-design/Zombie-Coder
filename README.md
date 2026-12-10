@@ -79,7 +79,15 @@ PORT=5050 CUSTOM_PROVIDER_1_URL=https://gpu.zombiecoder.my.id/v1 \
   node api.js
 ```
 
-বুট লগে প্রতি ধাপে এক লাইন আসে (`[BOOT] env/paths/db/seed/notes/auth/health/pool/listen`) — কোথায় আটকায়, ধাপের নামেই দেখাবে। **প্রথম বুটে admin key একবার লগে ছাপে — সংরক্ষণ করতে হবে, আর দেখানো হবে না।** রুট: `GET /health` (পাবলিক), `POST /v1/chat/completions`, `POST /v1/mission`, `POST /api/mission` (alias), `GET /v1/models`, `GET /api/version`, `GET /api/rate-limit`, `POST /api/auth/verify|session|logout`, `/api/admin/users` (admin)। `/health` আর `/` ছাড়া সব রুটে Bearer সেশন বা `x-api-key` লাগে। মডেল না থাকলে চ্যাট `model-not-found` দিয়ে fail করে — অন্য মডেলে চুপচাপ যায় না। `ZC_MODEL` হলো deployment override: এজেন্টের নিজের মডেল না থাকলে এটাই চলে, তবে সেটাও served হতে হবে।
+লঞ্চার পথ (dist rebuild + dist থেকে বুট — যাচাই করা, ২০২৬-১২-১০):
+
+```sh
+node start.js --start-all -s
+```
+
+`start-all` এখন কাজ করে — আগে দুটো বাগে চুপচাপ কিছুই চলত না: বিল্ড `package.json` `dist/`-এ কপি করত না (`dist/api.js:157` `MODULE_NOT_FOUND`), আর লঞ্চার `require(dist/api.js)` করলেও `main()` ডাকত না (`api.js`-এর `require.main` গার্ড)। দুটোই ঠিক করা হয়েছে (`scripts/build.js` COPY_FILES + `start.js:1534` `distApi.main()`); `node api.js` সরাসরি বিকল্প হিসেবে থাকে।
+
+বুট লগে প্রতি ধাপে এক লাইন আসে (`[BOOT] env/paths/db/seed/notes/auth/health/pool/listen`) — কোথায় আটকায়, ধাপের নামেই দেখাবে। **প্রথম বুটে admin key একবার লগে ছাপে — সংরক্ষণ করতে হবে, আর দেখানো হবে না।** রুট: `GET /health` (পাবলিক), `POST /v1/chat/completions`, `POST /v1/completions`, `POST /v1/embeddings`, `POST /v1/audio/transcriptions`, `POST /v1/audio/speech`, `POST /mcp`, `POST /api/chat/upload`, `POST /v1/mission`, `POST /api/mission` (alias), `GET /v1/models`, `GET /api/version`, `GET /api/rate-limit`, `POST /api/auth/verify|session|logout`, `/api/admin/users` (admin)। `/health` আর `/` ছাড়া সব রুটে Bearer সেশন বা `x-api-key` লাগে। মডেল না থাকলে চ্যাট `model-not-found` দিয়ে fail করে — অন্য মডেলে চুপচাপ যায় না। `ZC_MODEL` হলো deployment override: এজেন্টের নিজের মডেল না থাকলে এটাই চলে, তবে সেটাও served হতে হবে।
 
 ## টেস্ট চালানো
 

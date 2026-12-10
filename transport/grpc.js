@@ -1,6 +1,13 @@
 "use strict";
 /*
  * Minimal gRPC transport: HTTP/2 cleartext, one frame per message.
+ * REFERENCE-ONLY (Phase AR, audit 16 / review F-13): no production
+ * code starts this server — start.js never listens on GRPC_PORT (the
+ * boot log no longer advertises it) and api.js never requires this
+ * file. It is kept as the reference implementation of the
+ * zombie.v1.ChatService transport. Wiring it means starting the server
+ * in start.js on the reserved GRPC_PORT and forwarding to the OpenAI
+ * endpoint. Do not assume it runs in the live gateway.
  * Service: zombie.v1.ChatService/Chat  (unary and server streaming)
  * The handler forwards to the same OpenAI endpoint as every other
  * transport, so routing, fallback and tool parsing stay in one place.

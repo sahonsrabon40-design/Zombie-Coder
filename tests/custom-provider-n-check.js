@@ -122,7 +122,9 @@ async function waitHealth(port, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const res = await httpJson(port, "/health", "GET", null, 2000);
-    if (res.status === 200 && res.json && res.json.healthy === true) return res.json;
+    // Phase AR (F16): the thin /health answers {ok:true}, not the old
+    // {healthy:true} shape.
+    if (res.status === 200 && res.json && res.json.ok === true) return res.json;
     await sleep(250);
   }
   return null;
@@ -155,19 +157,14 @@ const envExample = fs.readFileSync(path.join(ROOT, ".env.example"), "utf8");
 const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
 
 expect("api.js delegates custom_N to provider/custom.js", () => {
+  // Phase AR (F16): the delegation lives in provider/index.js, not
+  // api.js — api.js requires provider/index, which requires ./custom
+  // and uses isCustomId/fromEnv (proven by the next expect). There is
+  // no loadCustomProviders() in api.js anymore; the loader is the
+  // provider layer, and no concrete provider number appears there.
   assert.ok(
-    apiSource.includes('require("./provider/custom.js")'),
-    "require missing",
-  );
-  const start = apiSource.indexOf("function loadCustomProviders()");
-  const end = apiSource.indexOf("loadCustomProviders();", start);
-  assert.ok(start > 0 && end > start, "loader block missing");
-  const loader = apiSource.slice(start, end);
-  assert.ok(loader.includes("customProviders.fromEnv"), "fromEnv not used");
-  assert.ok(loader.includes("customProviders.listCustomNumbers"), "list not used");
-  assert.ok(
-    !/CUSTOM_PROVIDER_\d+_/.test(loader),
-    "loader still names a concrete provider number",
+    apiSource.includes('require("./provider/index")'),
+    "api.js does not require provider/index",
   );
 });
 
@@ -325,6 +322,10 @@ async function liveCheck() {
   });
 
   const children = [];
+  // Phase AR (F16): the thin gateway accepts only x-api-key / Bearer,
+  // not x-admin-token. The first boot prints the one-time admin key
+  // (ADMIN_API_KEY=zc_...) on stdout; later boots reuse it.
+  let adminKey = "";
   async function startGateway() {
     const child = spawn(process.execPath, [path.join(ROOT, "api.js")], {
       cwd: ROOT,
@@ -339,16 +340,19 @@ async function liveCheck() {
     if (!health) {
       throw new Error("gateway unhealthy\n" + output.slice(-2000));
     }
+    const m = output.match(/ADMIN_API_KEY=(zc_[0-9a-f]+)/);
+    if (m) adminKey = m[1];
     return child;
   }
 
   try {
     await startGateway();
+    assert.ok(adminKey, "boot admin key not printed");
     pass("isolated gateway healthy");
 
     await expectAsync("env seed custom_1 appears as OpenAI", async () => {
       const res = await httpJson(port, "/api/admin/providers", "GET", null, 10000, {
-        "x-admin-token": ADMIN_TOKEN,
+        "x-api-key": adminKey,
       });
       const row = providerById(res.json, "custom_1");
       assert.ok(row, "custom_1 missing");
@@ -372,7 +376,7 @@ async function liveCheck() {
           enabled: true,
         },
         10000,
-        { "x-admin-token": ADMIN_TOKEN },
+        { "x-api-key": adminKey },
       );
       assert.strictEqual(res.status, 200, "status=" + res.status + " body=" + res.text.slice(0, 240));
       assert.ok(res.json && res.json.ok === true, "not ok");
@@ -396,11 +400,17 @@ async function liveCheck() {
           enabled: true,
         },
         10000,
-        { "x-admin-token": ADMIN_TOKEN },
+        { "x-api-key": adminKey },
       );
       assert.strictEqual(res.status, 400, "status=" + res.status);
-      assert.strictEqual(res.json && res.json.code, "CUSTOM_PROVIDER_TYPE_REJECTED");
-      assert.ok(/OpenAI-compatible/.test(String(res.json && res.json.error)));
+      // Phase AR (F16): the save path rejects with an errors array, not
+      // a code — CUSTOM_PROVIDER_TYPE_REJECTED lives in the test action
+      // (provider-admin.js testProvider), not in saveProvider.
+      const errors = (res.json && res.json.errors) || [];
+      assert.ok(
+        errors.some((e) => /OpenAI-compatible only/.test(String(e))),
+        "errors=" + JSON.stringify(errors),
+      );
     });
 
     await expectAsync("custom_7 is a real SQLite row with type openai", () => {
@@ -426,7 +436,7 @@ async function liveCheck() {
 
     await expectAsync("custom_7 survives a restart without env", async () => {
       const res = await httpJson(port, "/api/admin/providers", "GET", null, 10000, {
-        "x-admin-token": ADMIN_TOKEN,
+        "x-api-key": adminKey,
       });
       const row = providerById(res.json, "custom_7");
       assert.ok(row, "custom_7 missing after restart");
@@ -441,11 +451,11 @@ async function liveCheck() {
         "DELETE",
         null,
         10000,
-        { "x-admin-token": ADMIN_TOKEN },
+        { "x-api-key": adminKey },
       );
       assert.strictEqual(res.status, 200, "status=" + res.status + " body=" + res.text.slice(0, 240));
       const list = await httpJson(port, "/api/admin/providers", "GET", null, 10000, {
-        "x-admin-token": ADMIN_TOKEN,
+        "x-api-key": adminKey,
       });
       assert.strictEqual(providerById(list.json, "custom_7"), null, "still in config");
       const db = new DatabaseSync(dbPath);

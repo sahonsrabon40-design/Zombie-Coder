@@ -1,4 +1,11 @@
 // Build module — Phase K.
+// REFERENCE-ONLY (Phase AR, audit 16 / review F-12): api.js never
+// requires this module — no live build drives a plan subtask by
+// subtask. It is kept as the reference implementation of plan →
+// divide → build (write → test → verify → next, one broken subtask
+// stops the build). Wiring it means driving a plan's subtasks through
+// it from a mission/build route. Do not assume it runs in the live
+// gateway.
 // Runs a plan one subtask at a time: write -> test -> verify -> next.
 // One broken subtask stops the build; the next subtask never runs on a
 // broken build, so a failure cannot cascade into the rest of the plan.

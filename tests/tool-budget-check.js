@@ -93,17 +93,44 @@ check(
   resolverFiles.length === 1 && resolverFiles[0] === "lib/tool-budget.js",
   resolverFiles.join(", "),
 );
-check("api.js requires lib/tool-budget.js", /require\("\.\/lib\/tool-budget\.js"\)/.test(apiSrc));
+// Phase AR (review F16): the budget is PARTIALLY wired. The live path
+// is provider/tools.js (via provider/index.js): it requires the module
+// and enforces the cap through capTools()/providerMaxOf(). The full
+// resolver resolveToolBudget() and the boot gate validateConfig() have
+// no production caller — the thin gateway sends one dispatcher tool
+// per session, not a catalog, so there is no catalog for the full
+// resolver to budget. These asserts pin that split so a future wiring
+// shows up here instead of silently.
+const toolsSrc = fs.readFileSync(path.join(ROOT, "provider", "tools.js"), "utf8");
+check("provider/tools.js requires lib/tool-budget.js", /require\("\.\.\/lib\/tool-budget\.js"\)/.test(toolsSrc));
 check(
-  "provider/tools.js requires lib/tool-budget.js",
-  /require\("\.\.\/lib\/tool-budget\.js"\)/.test(
-    fs.readFileSync(path.join(ROOT, "provider", "tools.js"), "utf8"),
+  "provider/tools.js is live via provider/index.js",
+  /require\(["']\.\/tools["']\)/.test(
+    fs.readFileSync(path.join(ROOT, "provider", "index.js"), "utf8"),
   ),
 );
-
-const budgetCalls = (apiSrc.match(/toolBudget\.resolveToolBudget\(/g) || []).length;
-check("api.js calls resolveToolBudget exactly twice (chat + stream)", budgetCalls === 2, String(budgetCalls));
-check("api.js boots with validateConfig + CONFIG_FATAL", /toolBudget\.validateConfig\(\)/.test(apiSrc) && /CONFIG_FATAL/.test(apiSrc));
+check("provider/tools.js enforces the cap via capTools", /toolBudget\.capTools\(/.test(toolsSrc));
+check("provider/tools.js uses providerMaxOf", /toolBudget\.providerMaxOf\(/.test(toolsSrc));
+const fullResolverCallers = allSources
+  .filter((item) => /resolveToolBudget\(/.test(item.src))
+  .map((item) => item.file);
+check(
+  "no production caller of resolveToolBudget (reference-only)",
+  fullResolverCallers.length === 0,
+  fullResolverCallers.join(", ") || "none",
+);
+const validateCallers = allSources
+  .filter((item) => /validateConfig\(\)/.test(item.src))
+  .map((item) => item.file);
+check(
+  "no production caller of validateConfig (no boot gate)",
+  validateCallers.length === 0,
+  validateCallers.join(", ") || "none",
+);
+check(
+  "the thin gateway sends one dispatcher tool, not a catalog",
+  /require\("\.\/modules\/tool-dispatcher\/tool-dispatcher"\)/.test(apiSrc),
+);
 check(
   "api.js has no tool slice on the model path",
   !/tools\s*=\s*tools\.slice\(0,/.test(apiSrc) && !/toolsForStream\s*=\s*toolsForStream\.slice\(0,/.test(apiSrc),
@@ -232,22 +259,16 @@ function extractMcpTools(source) {
   return new Function(literal + "\nreturn MCP_TOOLS;")();
 }
 
-const mcpTools = extractMcpTools(apiSrc);
-check("static MCP_TOOLS extracted from api.js", !!mcpTools && Object.keys(mcpTools).length >= 20);
+// Phase AR (review F16): the thin api.js has no MCP_TOOLS catalog
+// literal — it sends one dispatcher tool, not a catalog. The resolver
+// is exercised below against the synthetic catalog instead (155
+// tools), which is the same shape the resolver budgets.
+// The synthetic catalog (155 tools) stands in for the retired live
+// catalog: same tool shape, same resolver, same ceilings.
+const realTools = synthetic;
+check("synthetic catalog has 155 tools", realTools.length === 155);
 
-if (mcpTools) {
-  const realTools = Object.entries(mcpTools).map(([name, def]) => ({
-    type: "function",
-    function: {
-      name,
-      description: def.description || name,
-      parameters: {
-        type: "object",
-        properties: def.params || {},
-        required: def.required || [],
-      },
-    },
-  }));
+if (realTools) {
   const real60 = withEnv({ MCP_TOOL_BUDGET_MAX: "24" }, () =>
     toolBudget.resolveToolBudget({ tools: realTools, timeoutMs: 60000 }),
   );

@@ -78,7 +78,6 @@ function seedModels({ db, providers }) {
       api_model = excluded.api_model,
       provider_name = excluded.provider_name,
       type = excluded.type,
-      priority = excluded.priority,
       updated_at = excluded.updated_at
   `);
   let synced = 0;

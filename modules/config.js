@@ -146,6 +146,7 @@ function resolveJson(key, opts) {
 //   context_budget_*  -> buildSystemPrompt -> injectContext (Phase R)
 //   agent_memory_max_entries -> saveAgentTurn -> saveAgentMemory (Phase R)
 //   web_search_max_results   -> /api/input webSearch delegate (Phase S)
+//   retention_log_days, retention_agent_memory_days -> runDbRetention (Phase AR)
 const RUNTIME_CONFIG_KEY = "runtime_config";
 
 const MUTABLE_RUNTIME_KEYS = {
@@ -155,6 +156,13 @@ const MUTABLE_RUNTIME_KEYS = {
   context_budget_memory: { type: "int", min: 0, max: 5000, default: 1000 },
   agent_memory_max_entries: { type: "int", min: 1, max: 50, default: 10 },
   web_search_max_results: { type: "int", min: 1, max: 10, default: 5 },
+  // Phase AR (audit D-09): the retention bounds. Rows in request_log /
+  // session_log older than retention_log_days are deleted; agent_memory
+  // rows older than retention_agent_memory_days are deleted and the
+  // entries of surviving rows are trimmed to agent_memory_max_entries.
+  // Admin-mutable DB settings like the other runtime knobs — never env.
+  retention_log_days: { type: "int", min: 1, max: 365, default: 30 },
+  retention_agent_memory_days: { type: "int", min: 1, max: 365, default: 90 },
 };
 
 function runtimeDefaults() {

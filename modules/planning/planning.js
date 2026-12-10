@@ -1,4 +1,10 @@
 // Planning module — Phase J.
+// REFERENCE-ONLY (Phase AR, audit 16 / review F-03): api.js never
+// requires this module — no plan gate runs before live work. It is kept
+// as the reference implementation of plan-before-work (planGate /
+// assertPlanned / guardedExecute). Wiring it means calling planGate
+// from the mission executor before its first agent call. Do not assume
+// it runs in the live gateway.
 // Divides a goal into ordered subtasks BEFORE any work starts. No work
 // starts without a plan: the planner is the gate the executor calls
 // before its first agent call (planGate / assertPlanned / guardedExecute).

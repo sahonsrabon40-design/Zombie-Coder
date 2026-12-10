@@ -79,7 +79,7 @@ const {
 } = require("./provider/provider-admin/provider-admin");
 const { resolveModel } = require("./provider/models/model-registry");
 const { checkLeak, stripRealNames } = require("./provider/models/model-mask");
-const { hasLeak, scrubLeak } = require("./modules/client-trust/client-trust");
+const { hasLeak, scrubLeak, buildTrustHeaders, HSTS_VALUE } = require("./modules/client-trust/client-trust");
 const { configForId, chat, chatStream, setDatabase } = require("./provider/index");
 const {
   routeSingle,
@@ -136,7 +136,7 @@ const { createWebSocketUpgradeHandler } = require("./transport/websocket");
 const { createTransportAdapter } = require("./transport/transport-adapter");
 const { createPusher } = require("./modules/pusher/pusher");
 const { compactSystemInfo } = require("./lib/system-info");
-const { getIdentity, identityMetadata } = require("./modules/system-identity");
+const { getIdentity, identityMetadata, identityPromptBlock } = require("./modules/system-identity");
 const { getDomainConfig, detectDomain } = require("./lib/domain-config");
 const { loadAgents, resolveAgent, syncAgentPersonas } = require("./modules/agents");
 const adminRoutes = require("./lib/admin-routes");
@@ -152,6 +152,7 @@ const { MCPClientManager } = require("./external-mcp/mcp-client");
 const externalMcp = require("./external-mcp/external-mcp");
 const { normalize, DIALECTS } = require("./normalizer/index");
 const { resolveSetting, ConfigError, getRuntimeConfig, getRuntimeValue, setRuntimeConfigValue, MUTABLE_RUNTIME_KEYS } = require("./modules/config");
+const { runDbRetention, RETENTION_INTERVAL_MS } = require("./modules/db-retention");
 
 const VERSION = require("./package.json").version;
 const APP_ROOT = __dirname;
@@ -509,20 +510,76 @@ async function resolveWsWorkingDir(user, slug) {
 // opts.systemPrompt === null still means "the caller built the messages".
 function buildSystemPrompt(agentId, opts) {
   if (opts && opts.systemPrompt !== undefined) return opts.systemPrompt;
-  const persona = loadAgentPrompt(agentId);
+  // Phase AR (review F16): the chat prompt carried no identity — the
+  // persona JSONs never mention ZombieCoder/Mission Barisal, so the
+  // model did not know who it is. The identity block (from
+  // identity.json, never hardcoded) is prepended to the persona and
+  // counts inside the persona reserve below, so the budget still
+  // holds. The block goes to the model, not to clients — response
+  // headers stay free of the owner's name (D-07 decision).
+  let identityText = "";
+  try {
+    const b = identityPromptBlock();
+    if (b && b.name) {
+      identityText = "Identity: " + b.name + " — " + (b.tagline || b.product || "") +
+        ". Owner: " + (b.owner || "") + (b.organization ? " (" + b.organization + ")" : "") +
+        (b.location ? ", " + b.location : "") + ". Anchor: " + (b.anchor || "") + ".";
+    }
+  } catch (_) { identityText = ""; }
+  const persona = (identityText ? identityText + "\n\n" : "") + loadAgentPrompt(agentId);
   if (!opts || !opts.context || !opts.context.projectDir || !state.contextPack) return persona;
   // Phase T: the context budgets are runtime knobs (context_budget_*).
   // A config read failure never breaks the call — defaults stand.
   let runtime = null;
   try { runtime = getRuntimeConfig(state.db); } catch (_) { runtime = null; }
+  // Phase AR (review F17, audit D-22): the pack used to be trimmed to the
+  // total budget and the persona appended AFTER it, so persona + pack
+  // exceeded the budget and the memory tail was the part cut. The persona
+  // now reserves its own space first: the pack is trimmed to what is left
+  // of the total after the persona (plus the separator), so the whole
+  // system prompt stays within budget. Lengths are chars throughout —
+  // injectContext trims on text.length, so the reserve is counted the
+  // same way. A persona that already fills the budget leaves no pack.
+  const totalBudget = runtime && Number.isFinite(runtime.context_budget_total) ? runtime.context_budget_total : 6000;
+  const packBudget = Math.max(0, totalBudget - persona.length - 2);
+  if (packBudget <= 0) return persona;
+  // Phase AR (review F17, audit D-22, second half): the three layer
+  // budgets sum to the total (2500+2500+1000=6000), so with any persona
+  // at all they cannot all fit — injectContext's final slice cut the
+  // memory tail. The layer budgets are scaled down proportionally to
+  // what the pack budget holds (less a reserve for the layer headers,
+  // footers and separators), so every layer survives, smaller, instead
+  // of the last one being cut. A budget of 0 stays 0 (layer OFF, D-21).
+  // Defaults come from MUTABLE_RUNTIME_KEYS, the same source as the
+  // runtime config — never hardcoded here.
+  const layerBudget = (key) => {
+    if (runtime && Number.isFinite(runtime[key])) return runtime[key];
+    const spec = MUTABLE_RUNTIME_KEYS[key];
+    return spec && Number.isFinite(spec.default) ? spec.default : 0;
+  };
+  const ssotB = layerBudget("context_budget_ssot");
+  const syllabusB = layerBudget("context_budget_syllabus");
+  const memoryB = layerBudget("context_budget_memory");
+  const layerSum = ssotB + syllabusB + memoryB;
+  const PACK_OVERHEAD = 160; // layer headers/footers + "\n\n" separators
+  let scaledSsot = ssotB;
+  let scaledSyllabus = syllabusB;
+  let scaledMemory = memoryB;
+  if (layerSum > Math.max(0, packBudget - PACK_OVERHEAD)) {
+    const avail = Math.max(0, packBudget - PACK_OVERHEAD);
+    const scale = layerSum > 0 ? avail / layerSum : 0;
+    scaledSsot = Math.floor(ssotB * scale);
+    scaledSyllabus = Math.floor(syllabusB * scale);
+    scaledMemory = Math.floor(memoryB * scale);
+  }
   const pack = state.contextPack.injectContext({
     agentId,
     projectDir: opts.context.projectDir,
     sessionId: opts.context.sessionId || "",
-    budget: runtime ? runtime.context_budget_total : undefined,
-    ssotBudget: runtime ? runtime.context_budget_ssot : undefined,
-    syllabusBudget: runtime ? runtime.context_budget_syllabus : undefined,
-    memoryBudget: runtime ? runtime.context_budget_memory : undefined,
+    budget: packBudget,
+    ssotBudget: scaledSsot,
+    syllabusBudget: scaledSyllabus,
+    memoryBudget: scaledMemory,
   });
   if (!pack.text) return persona;
   return persona + "\n\n" + pack.text;
@@ -1096,6 +1153,7 @@ async function handleChatStream(body, res, usageCtx, contextCtx) {
     return;
   }
   res.writeHead(200, {
+    ...trustHeaders(),
     "content-type": "text/event-stream",
     "cache-control": "no-cache",
     connection: "keep-alive",
@@ -1385,6 +1443,39 @@ async function handleMission(body, usageCtx, contextCtx) {
 // that fails while a provider sits rate-limited in the same ledger
 // marks "connect" limited for 60s (the same window callModel uses).
 
+// Phase AR (audit D-08, review F-26): hasLeak covers server paths,
+// the DB file and loopback IPs — but NOT real model names. A real
+// model name is also a leak (alias-only: real names never leave the
+// server), so the connect file branches check the content against the
+// real model names the server knows. The names come from the models
+// table (api_model is the real provider-side name) and the env
+// provider lists — never hardcoded here. A name is refused in BOTH
+// branches, so a read and a write refuse the same content.
+function connectModelNameLeak(content) {
+  const value = String(content || "");
+  if (!value) return false;
+  const names = new Set();
+  try {
+    for (const row of state.db.prepare("SELECT api_model FROM models").all()) {
+      if (row && row.api_model) names.add(String(row.api_model));
+    }
+  } catch (_) {
+    /* models table missing on an old DB — the env list still applies */
+  }
+  for (const key of Object.keys(process.env)) {
+    const m = key.match(/^CUSTOM_PROVIDER_(\d+)_MODELS$/);
+    if (!m) continue;
+    for (const name of String(process.env[key] || "").split(",")) {
+      const trimmed = name.trim();
+      if (trimmed) names.add(trimmed);
+    }
+  }
+  for (const name of names) {
+    if (name && value.indexOf(name) !== -1) return true;
+  }
+  return false;
+}
+
 // Credential files are never read or written through this route.
 function connectFileRefused(rel) {
   const base = String(rel || "").split("/").pop().toLowerCase();
@@ -1550,6 +1641,10 @@ async function handleConnect(body, req) {
         if (hasLeak(content)) {
           return { status: 403, body: { error: "content-refused", reason: "leak-check" } };
         }
+        // Phase AR (audit D-08): a real model name is a leak too.
+        if (connectModelNameLeak(content)) {
+          return { status: 403, body: { error: "content-refused", reason: "leak-check" } };
+        }
         return { status: 200, body: { ok: true, action, session_id: session.id, project: slug, path: rel, bytes, content } };
       }
       if (action === "write_file") {
@@ -1558,6 +1653,15 @@ async function handleConnect(body, req) {
         const bytes = Buffer.byteLength(content, "utf8");
         if (bytes > sizeLimit("CONNECT_WRITE_MAX_BYTES")) {
           return { status: 413, body: { error: "file-too-large", limit: sizeLimit("CONNECT_WRITE_MAX_BYTES") } };
+        }
+        // Phase AR (audit D-08, review F-26): read_file refused leaking
+        // content, write_file did not — a real model name could be written
+        // to disk through the same route. Same checks, same refusal.
+        if (hasLeak(content)) {
+          return { status: 403, body: { error: "content-refused", reason: "leak-check" } };
+        }
+        if (connectModelNameLeak(content)) {
+          return { status: 403, body: { error: "content-refused", reason: "leak-check" } };
         }
         const written = await state.workingDir.writeFile(slug, rel, content);
         return { status: 200, body: { ok: true, action, session_id: session.id, project: slug, path: rel, bytes: written.bytes } };
@@ -1619,6 +1723,24 @@ function readBody(req) {
   });
 }
 
+// Phase AR (audit D-07): buildTrustHeaders had no production caller, so
+// the trust headers never reached the wire. Every response now carries
+// the safe subset: HSTS, nosniff, version, server identity. No header
+// here names the owner — X-Powered-By / X-System-Identity from
+// modules/system-identity.js stay unwired on purpose (they would expose
+// the owner's name on public responses; that needs the user's decision).
+// The version info comes from the single source of truth, VERSION
+// (package.json); this project has no separate build pipeline, so the
+// version is the build identifier. A failure here never breaks a
+// response — the two static headers still go out.
+function trustHeaders() {
+  try {
+    return buildTrustHeaders({ server: VERSION, api: "v1", build: VERSION });
+  } catch (_) {
+    return { "strict-transport-security": HSTS_VALUE, "x-content-type-options": "nosniff" };
+  }
+}
+
 function sendJson(res, status, obj) {
   let body = JSON.stringify(obj);
   let sendStatus = status;
@@ -1645,7 +1767,7 @@ function sendJson(res, status, obj) {
       }
     }
   }
-  res.writeHead(sendStatus, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
+  res.writeHead(sendStatus, { ...trustHeaders(), "content-type": "application/json", "content-length": Buffer.byteLength(body) });
   res.end(body);
 }
 
@@ -1693,7 +1815,7 @@ function createHttpHandler() {
           res.setHeader("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization, X-Session-Id, X-Verify-Token, X-Working-Dir, X-File-Name, X-Admin-Token, X-Api-Key");
           res.setHeader("Access-Control-Max-Age", "86400");
         }
-        res.writeHead(204);
+        res.writeHead(204, trustHeaders());
         res.end();
         return;
       }
@@ -3182,6 +3304,7 @@ function createHttpHandler() {
         }
         if (out && out.stream && typeof out.stream[Symbol.asyncIterator] === "function") {
           res.writeHead(200, {
+            ...trustHeaders(),
             "content-type": "text/event-stream",
             "cache-control": "no-cache",
             connection: "keep-alive",
@@ -3371,6 +3494,34 @@ async function main() {
       // models.enabled missing on an old DB — nothing disabled.
     }
     return "models.db ready + usage tables ready + context pack ready + web search ready + user cache ready + git runtime ready + lock log ready";
+  });
+
+  bootStep("retention", () => {
+    // Phase AR (audit D-09): one pass at boot, then every 24h. Bounds
+    // are re-read from the config SSOT on every pass, so an admin
+    // change applies without a restart. A failure here never breaks
+    // boot — runDbRetention reports errors instead of throwing — and
+    // the timer is unref'd so it never keeps the process alive.
+    const runOnce = () => {
+      let runtime = null;
+      try { runtime = getRuntimeConfig(state.db); } catch (_) { runtime = null; }
+      return runDbRetention({
+        db: state.db,
+        logDays: runtime ? runtime.retention_log_days : undefined,
+        memoryDays: runtime ? runtime.retention_agent_memory_days : undefined,
+        maxEntries: runtime ? runtime.agent_memory_max_entries : undefined,
+        userCache: state.userCache,
+      });
+    };
+    const first = runOnce();
+    const timer = setInterval(() => {
+      try { runOnce(); } catch (_) { /* a pass never throws; belt-and-braces */ }
+    }, RETENTION_INTERVAL_MS);
+    if (typeof timer.unref === "function") timer.unref();
+    return "sessions=" + first.sessions + " request_log=" + first.requestLog +
+      " session_log=" + first.sessionLog + " agent_memory_rows=" + first.agentMemoryRows +
+      " agent_memory_entries=" + first.agentMemoryEntries + " user_cache=" + first.userCache +
+      (first.errors.length ? " errors=" + first.errors.length : "") + " interval=24h";
   });
 
   bootStep("seed", () => {

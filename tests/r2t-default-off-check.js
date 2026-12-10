@@ -7,10 +7,11 @@
  * (user: "drop R2T") — the virtual model that ran OS commands from
  * [[TOOL:exec]] markers is never built. These checks now assert the
  * DROP, not a default-off gate: no R2T execution path in api.js, the
- * .env.example pin stays (it is the only place the key survives), and
- * the gap doc records the drop. Before the drop this file failed 2/4
- * (api.js had no R2T code at all); the two api.js checks asserted code
- * that must now never exist, so they were rewritten, not deleted.
+ * key is gone from .env.example entirely (Phase AR removed the dead
+ * key — no gate ever read it), and the gap doc records the drop.
+ * Before the drop this file failed 2/4 (api.js had no R2T code at
+ * all); the two api.js checks asserted code that must now never
+ * exist, so they were rewritten, not deleted.
  */
 const assert = require("assert");
 const fs = require("fs");
@@ -34,11 +35,10 @@ check("api.js has no R2T execution path (DROPPED 2026-12-06)", () => {
   assert.ok(!/\[\[TOOL:exec\]\]/.test(api), "exec marker path present");
 });
 
-check(".env.example defaults to false and explains the shared-edge rule", () => {
+check("R2T key is gone from .env.example (DROPPED, Phase AR removes the dead key)", () => {
   const env = read(".env.example");
-  assert.ok(/^R2T_ENABLED=false$/m.test(env), "example does not default off");
-  assert.ok(/OPT-IN ONLY/i.test(env), "opt-in warning missing");
-  assert.ok(/shared\s+edge/i.test(env), "shared-edge warning missing");
+  assert.ok(!/^R2T_ENABLED=/m.test(env), "dead R2T key still in .env.example");
+  assert.ok(!/OPT-IN ONLY/i.test(env), "r2t opt-in comment still in .env.example");
 });
 
 check("gap doc marks #61 R2T as DROPPED", () => {

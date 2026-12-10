@@ -33,6 +33,19 @@
  *   browseCdp({ url, action, timeout_ms }) → Promise<object>
  *   new CDPipe(opts) / .browse(opts) / .stop()
  *
+ * ── Sandbox note (Phase AR, audit D-11) ─────────────────────────────────
+ *   Chrome runs with `--no-sandbox` because it refuses to start as root
+ *   without it, and this tool runs headless in containers/CI as root.
+ *   The risk is bounded: the control channel is a local pipe (no debug
+ *   port, no socket, no HTTP), the browser is headless, and it only loads
+ *   URLs the operator passes. What would change it: running the gateway
+ *   as a non-root user — then the flag can be dropped and Chrome's own
+ *   sandbox takes over. Until then the flag stays, documented here.
+ *   Temp profiles (`cdp-pipe-profile-*` under TMP_ROOT) are removed on
+ *   stop, on chrome exit, and on start failure — never left behind.
+ *   The pipe buffer is capped (MAX_BUF_BYTES); over it the session fails
+ *   instead of the process growing without bound.
+ *
  * Actions: text | html | title | url | info | screenshot | screenshot_full
  *          | eval | wait | query | styles | outline | links | console
  * CLI:  node cdp-pipe.js <url> [action] [extraJson]
@@ -90,6 +103,10 @@ const TMP_ROOT = process.env.CDP_TMP_DIR || path.join(os.tmpdir(), 'opencode');
 const SHOT_DIR = path.join(TMP_ROOT, 'cdp-shots');
 const DEFAULT_TIMEOUT = 20000;
 const MAX_EVENTS = 500;
+// Phase AR (audit D-11): the pipe buffer had no cap. A single CDP frame
+// over 16 MB is not a real message here (screenshots ride as separate
+// frames); past it the session fails instead of the process growing.
+const MAX_BUF_BYTES = 16 * 1024 * 1024;
 
 const ACTIONS = new Set([
   'text', 'html', 'title', 'url', 'info', 'screenshot', 'screenshot_full',
@@ -110,6 +127,7 @@ class CDPipe {
     this.msgId = 0;
     this.pending = new Map(); // id → {resolve, reject, timer}
     this.buf = '';
+    this.profile = null; // temp --user-data-dir, removed on stop/exit/failure
     this.toChild = null;
     this.fromChild = null;
     this.exited = false;
@@ -132,29 +150,36 @@ class CDPipe {
     fs.mkdirSync(SHOT_DIR, { recursive: true });
     const profile = path.join(TMP_ROOT, 'cdp-pipe-profile-' + Date.now());
     fs.mkdirSync(profile, { recursive: true });
+    this.profile = profile;
     // stdio[0]=ignore, [1]=pipe(chrome stdout, unused by pipe mode),
     // [2]=pipe(stderr), [3]=pipe → CDP write channel, [4]=pipe → CDP read.
-    this.proc = spawn(
-      CHROME_BIN,
-      [
-        '--headless=new',
-        '--remote-debugging-pipe',
-        '--no-sandbox',
-        '--disable-gpu',
-        '--disable-dev-shm-usage',
-        '--no-first-run',
-        '--no-default-browser-check',
-        '--disable-extensions',
-        '--hide-scrollbars',
-        '--hide-crash-restore-bubble',
-        '--font-render-hinting=none',
-        '--force-color-profile=srgb',
-        '--window-size=' + this.viewport.width + ',' + this.viewport.height,
-        '--user-data-dir=' + profile,
-        'about:blank',
-      ],
-      { stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'pipe'] },
-    );
+    try {
+      this.proc = spawn(
+        CHROME_BIN,
+        [
+          '--headless=new',
+          '--remote-debugging-pipe',
+          '--no-sandbox',
+          '--disable-gpu',
+          '--disable-dev-shm-usage',
+          '--no-first-run',
+          '--no-default-browser-check',
+          '--disable-extensions',
+          '--hide-scrollbars',
+          '--hide-crash-restore-bubble',
+          '--font-render-hinting=none',
+          '--force-color-profile=srgb',
+          '--window-size=' + this.viewport.width + ',' + this.viewport.height,
+          '--user-data-dir=' + profile,
+          'about:blank',
+        ],
+        { stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'pipe'] },
+      );
+    } catch (e) {
+      // Spawn failed after the profile was made — remove it, no orphan.
+      this._removeProfile();
+      throw e;
+    }
     this.toChild = this.proc.stdio[3];
     this.fromChild = this.proc.stdio[4];
     this.fromChild.setEncoding('utf8');
@@ -166,6 +191,7 @@ class CDPipe {
         p.reject(new Error('chrome exited (code ' + code + ')'));
       }
       this.pending.clear();
+      this._removeProfile();
     });
     this.proc.stderr.on('data', () => {}); // keep drained
     // Give chrome a moment to spin up its pipe endpoint
@@ -195,6 +221,21 @@ class CDPipe {
 
   _onData(chunk) {
     this.buf += chunk;
+    // Phase AR (audit D-11): the pipe buffer had no cap — a runaway or
+    // hostile page could grow it without bound. Over the cap the session
+    // fails (pending calls rejected, chrome killed) instead of the
+    // process growing; the buffer is dropped, never kept.
+    if (this.buf.length > MAX_BUF_BYTES) {
+      const err = new Error('cdp pipe buffer exceeded ' + MAX_BUF_BYTES + ' bytes');
+      for (const [, p] of this.pending) {
+        clearTimeout(p.timer);
+        p.reject(err);
+      }
+      this.pending.clear();
+      this.buf = '';
+      this.stop();
+      return;
+    }
     let idx;
     while ((idx = this.buf.indexOf('\0')) !== -1) {
       const raw = this.buf.slice(0, idx);
@@ -541,6 +582,15 @@ class CDPipe {
     }
   }
 
+  // Temp profile removal: best effort, never fatal. Called from stop(),
+  // from the chrome-exit handler, and from start() when spawn fails.
+  _removeProfile() {
+    if (!this.profile) return;
+    const dir = this.profile;
+    this.profile = null;
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) { /* leftover profile is diagnostic, never fatal */ }
+  }
+
   stop() {
     if (this.proc && !this.exited) {
       try { this.toChild && this.toChild.end(); } catch (_) {}
@@ -548,6 +598,7 @@ class CDPipe {
     }
     this.proc = null;
     this.page = null;
+    this._removeProfile();
   }
 }
 

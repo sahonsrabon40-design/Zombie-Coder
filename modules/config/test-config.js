@@ -39,15 +39,19 @@ const db = new DatabaseSync(":memory:");
 db.exec("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER DEFAULT 0)");
 
 // ── Defaults ──
+// Phase AR (D-09) added the two retention bounds, so the allowlist is
+// 8 keys now (6 context/search keys + 2 retention keys).
 const defaults = getRuntimeConfig(db);
-check("allowlist has 6 keys", Object.keys(MUTABLE_RUNTIME_KEYS).length === 6);
-check("defaults has all 6 keys", Object.keys(defaults).length === 6);
+check("allowlist has 8 keys", Object.keys(MUTABLE_RUNTIME_KEYS).length === 8);
+check("defaults has all 8 keys", Object.keys(defaults).length === 8);
 check("default total budget is 6000", defaults.context_budget_total === 6000);
 check("default SSOT budget is 2500", defaults.context_budget_ssot === 2500);
 check("default syllabus budget is 2500", defaults.context_budget_syllabus === 2500);
 check("default memory budget is 1000", defaults.context_budget_memory === 1000);
 check("default memory entries is 10", defaults.agent_memory_max_entries === 10);
 check("default search cap is 5", defaults.web_search_max_results === 5);
+check("default log retention is 30 days", defaults.retention_log_days === 30);
+check("default agent memory retention is 90 days", defaults.retention_agent_memory_days === 90);
 check("getRuntimeValue returns a default", getRuntimeValue(db, "context_budget_ssot") === 2500);
 
 // ── Set + read back ──

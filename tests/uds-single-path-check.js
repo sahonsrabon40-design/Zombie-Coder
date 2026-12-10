@@ -79,7 +79,12 @@ function requestOverSocket(socketPath, request) {
   await check("api.js binds through the canonical gateway only", () => {
     const api = read("api.js");
     assert.ok(api.includes('require("./transport/uds-gateway")'), "canonical gateway not required");
-    assert.ok(api.includes("udsGateway = createUdsGateway({"), "canonical gateway not constructed");
+    // Phase AR (F16): the gateway is constructed in the transport
+    // adapter, not in api.js — api.js requires the adapter, the
+    // adapter builds the gateway from the canonical module.
+    const adapter = read("transport/transport-adapter.js");
+    assert.ok(adapter.includes('require("./uds-gateway")'), "adapter does not use the canonical gateway module");
+    assert.ok(adapter.includes("createUdsGateway({"), "canonical gateway not constructed");
     assert.ok(!api.includes("attachLegacyUds"), "legacy attach helper remains");
     assert.ok(!api.includes("openaiUdsServer"), "legacy server variable remains");
     assert.ok(!api.includes("OPENAI_UDS_CLEANUP"), "legacy cleanup remains");

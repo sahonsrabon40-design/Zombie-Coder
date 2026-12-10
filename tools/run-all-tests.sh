@@ -5,11 +5,13 @@
 # Counter formats handled: "passed=N failed=M" and
 # "N TESTS: X passed, Y failed". The 5 provider/models files print no
 # counter; their 136 static assert. lines are counted separately (see
-# the phase docs).
+# the phase docs). dist/ is excluded: it is a generated build artifact
+# (gitignored) holding copies of the same tests, and counting them
+# would double the total.
 set -u
 DIR="${1:-/tmp/full-test-run}"
 mkdir -p "$DIR"
-find . -name "test-*.js" -not -path "./.verify/*" -not -path "./node_modules/*" | sort > "$DIR/files.txt"
+find . -name "test-*.js" -not -path "./.verify/*" -not -path "./node_modules/*" -not -path "./dist/*" | sort > "$DIR/files.txt"
 TOTAL_PASS=0
 TOTAL_FAIL=0
 FAILED_FILES=""

@@ -15,8 +15,9 @@
 //     contains the key.
 //   • Keys are encrypted (AES-256-GCM, enc:v1:) via lib/secret-store and
 //     never leave the server: no response, no log, no error text.
-//   • An explicit priority displaces its holder (swap); afterwards all
-//     priorities are renumbered 1..N via boot-wiring.normalizePriorities.
+//   • An explicit priority displaces its holder (swap). Stored
+//     priorities are never renumbered (Phase AR, audit D-24): a new
+//     provider with no priority takes the next free slot (MAX+1).
 //   • Env wins: a builtin id, or a custom_N id env defines, cannot be
 //     saved as a DB row — configForId resolves env first, so a DB row
 //     for such an id could never take effect. Edit .env instead.
@@ -58,7 +59,6 @@ const {
   reconcileModels,
   apiModelName,
 } = require("../../modules/provider-models");
-const { normalizePriorities } = require("../models/boot-wiring");
 const {
   createProviderHealth,
 } = require("../provider-health/provider-health");
@@ -267,16 +267,6 @@ function rowToConfig(row, env) {
     enabled: p.enabled,
     models: p.models,
   };
-}
-
-function allProviderObjects(db) {
-  return db
-    .prepare("SELECT id, priority FROM providers ORDER BY priority ASC, id ASC")
-    .all()
-    .map((r) => ({
-      id: r.id,
-      priority: Number.isFinite(Number(r.priority)) ? Number(r.priority) : 99,
-    }));
 }
 
 // Mirror ONE provider's models into the models table: upsert the given
@@ -528,6 +518,21 @@ function createProviderAdmin(opts) {
     return { ok: true, count: providers.length, providers };
   }
 
+  // The next free priority slot: one past the highest stored priority
+  // (1 when the table is empty). A new provider with no explicit
+  // priority takes this slot — the old code left 999 here and relied
+  // on boot-wiring renumbering to fix it up, which Phase AR (D-24)
+  // removed; leaving 999 would strand the provider at the end.
+  function nextFreePriority() {
+    try {
+      const row = db.prepare("SELECT MAX(priority) AS m FROM providers").get();
+      const m = row && Number.isFinite(Number(row.m)) ? Number(row.m) : 0;
+      return m + 1;
+    } catch (_) {
+      return 1;
+    }
+  }
+
   // ─── Save ────────────────────────────────────────────────────────
 
   async function saveProvider(body) {
@@ -620,7 +625,7 @@ function createProviderAdmin(opts) {
         ? requestedPriority
         : previousPriority !== null
           ? previousPriority
-          : 999;
+          : nextFreePriority();
     let prioritySwap = null;
     if (requestedPriority !== null) {
       const holder = db
@@ -685,7 +690,9 @@ function createProviderAdmin(opts) {
       models,
       nowMs,
     );
-    normalizePriorities(db, allProviderObjects(db));
+    // Stored priorities are never renumbered (Phase AR, D-24), so the
+    // post-save renumbering step is gone: the INSERT above already
+    // carries the effective priority.
     if (prioritySwap) {
       // Renumbering may have moved the holder again; report its final slot.
       const final = getProviderRow(db, prioritySwap.id);
@@ -895,7 +902,6 @@ function createProviderAdmin(opts) {
     // The provider's models go with it — a deleted provider serves
     // nothing, and a stale models row would keep routing chat to it.
     db.prepare("DELETE FROM models WHERE provider = ?").run(id);
-    normalizePriorities(db, allProviderObjects(db));
     return { ok: true, id, wasCustom: custom.isCustomId(id) };
   }
 

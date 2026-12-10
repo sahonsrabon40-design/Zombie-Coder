@@ -2,6 +2,13 @@
 "use strict";
 /*
  * OpenAI-over-STDIO bridge.
+ * REFERENCE-ONLY (Phase AR, audit 16): api.js never requires this file
+ * and no production path spawns it — it is a transport for editors,
+ * not a server path. It is kept as the reference implementation (one
+ * JSON chat-completion request per stdin line, one JSON line per event
+ * on stdout). Wiring it means running it as a stdio child pointed at
+ * UDS_PATH or OPENAI_BASE_URL. Do not assume it runs in the live
+ * gateway.
  * stdin:  one JSON chat-completion request per line.
  * stdout: one JSON line per event:
  *   {"chunk":{...}}                       streamed chat.completion.chunk

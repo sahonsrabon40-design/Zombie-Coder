@@ -327,12 +327,22 @@ async function mainTest() {
   void mark3;
 
   // ── D-17: /api/input gets persona + pack + tools ────────────────────
+  // The persona is proved through seenRequests (the full system prompt
+  // the model received), not the reply echo: the echo shows only the
+  // first 200 chars of each message, and the Phase AR identity block
+  // now precedes the persona, so "You are Code Guru" sits past the
+  // echo window. Widening the echo is not an option — longer Phase 1
+  // answers crowd the debate/challenge notes out of the combiner's
+  // capped context (D-12). The request log is the direct observation.
+  const markWeb = seenRequests.length;
   const web = await req("POST", "/api/input", { key: userKey, body: { input: "Review this code for a design pattern issue" } });
   const webBody = parse(web.text);
   check("web chat answers 200", web.status === 200 && typeof webBody.reply === "string");
   check(
     "D-17: web chat uses the routed agent persona (not the generic prompt)",
-    typeof webBody.reply === "string" && webBody.reply.indexOf("You are Code Guru") !== -1,
+    seenRequests.slice(markWeb).some((r) =>
+      r.messages.some((m) => m.role === "system" && m.content.indexOf("You are Code Guru") !== -1),
+    ),
   );
   const webStream = await postStream("/api/input", userKey, { input: "Say hello", stream: true });
   check("D-17: web stream answers 200 SSE with [DONE]", webStream.status === 200 && webStream.raw.indexOf("[DONE]") !== -1);

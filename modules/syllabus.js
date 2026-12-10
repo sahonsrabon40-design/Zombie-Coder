@@ -26,6 +26,7 @@ const path = require("path");
 
 const { normalize } = require("./intent");
 const adapter = require("./workspace-adapter");
+const { getIdentity } = require("./system-identity");
 const {
   ensureWorkspace,
   ensureWorkspacePaths,
@@ -112,6 +113,39 @@ function readSyllabus(projectDir) {
 
 /** The first-run content of the canonical syllabus. */
 function buildBootstrapTemplate(agents) {
+  // Phase AR (audit D-25): the owner line and the agent roles were
+  // hardcoded in this template — including personal nicknames for only
+  // six of the nine agents. Both now come from the registries:
+  // identity.json for the owner, the agent pool for the roles. When
+  // identity.json cannot be read the owner line says so instead of
+  // inventing a name.
+  let identityName = "ZombieCoder Mission Barisal";
+  let ownerLine = "(not configured)";
+  try {
+    const id = getIdentity();
+    if (id && id.product) {
+      identityName = id.product + " Mission Barisal v" + String(id.version || "").split(".")[0];
+    }
+    if (id && id.branding && id.branding.owner) {
+      ownerLine = id.branding.owner +
+        (id.branding.organization ? " (" + id.branding.organization + ")" : "") +
+        (id.branding.address ? " — " + id.branding.address : "");
+    }
+  } catch (_) { /* identity.json unreadable — the line says so */ }
+  // Role lines from the agent pool: "Code Guru - Monu" splits into the
+  // display name and the nickname; an agent without " - " in its name
+  // gets no nickname. No agent is ever named here by hand.
+  const roleLines = (Array.isArray(agents) ? agents : [])
+    .filter((a) => a && a.id)
+    .map((a) => {
+      const rawName = String(a.name || a.id);
+      const parts = rawName.split(" - ");
+      const display = parts[0].trim() || String(a.id);
+      const nick = parts.length > 1 ? parts.slice(1).join(" - ").trim() : "";
+      const role = String(a.role || a.domain || "").trim();
+      const head = nick ? `**${a.id} (${nick}):** ${display}` : `**${a.id}:** ${display}`;
+      return "- " + head + (role ? " — " + role : "");
+    });
   let fullInstructions = `# Mission Barisal — Complete Agent Syllabus
 
 > Auto-generated from Evidence-Driven documentation.
@@ -130,8 +164,8 @@ function buildBootstrapTemplate(agents) {
 
 ## 1. CORE SYSTEM IDENTITY
 
-- **Name:** ZombieCoder Mission Barisal v3
-- **Owner:** Sahon Srabon (Developer Zone) — Dhaka, Bangladesh
+- **Name:** ${identityName}
+- **Owner:** ${ownerLine}
 - **Architecture:** Multi-Agent Gateway with Zero Dependencies
 - **MCP Protocol:** Model Context Protocol — JSON-RPC 2.0 over SSE/HTTP/UDS
 
@@ -165,15 +199,11 @@ function buildBootstrapTemplate(agents) {
     }
   }
 
-  fullInstructions += `
-### Agent Roles
-- **code-guru (Monu):** System Architecture — design patterns, code structure, project organization
-- **bug-hunter (Jewel):** Debugging — error handling, logic validation, root cause analysis
-- **security-hero (Bablu):** Security — vulnerability assessment, data protection
-- **perf-wizard (Rashed):** Performance — optimization, caching, resource management
-- **doc-king (Halim):** Documentation — API specs, README, code comments
-- **qa-tyrant (Mojnu):** Quality — final verification, consensus, release readiness
+  if (roleLines.length) {
+    fullInstructions += `\n### Agent Roles\n${roleLines.join("\n")}\n`;
+  }
 
+  fullInstructions += `
 ## 4. TYPE SAFETY (ANTI-DOTE) SYSTEM
 
 Every execution goes through 6-step anti-dote chain:
@@ -203,7 +233,7 @@ Format normalization: Haq Mawla Normalizer converts ALL provider responses to Op
 ## 7. UNIVERSAL SOCKET ARCHITECTURE
 
 Supports: HTTP, SSE, WebSocket, Unix Domain Socket (UDS_PATH / UDS_PORT)
-Transport priority: UDS → HTTP → WS (auto-detected based on environment)
+Transport: HTTP by default; UDS is opt-in (UDS_PATH, default off); WebSocket/SSE carry streaming.
 cPanel/LiteSpeed: Auto-bypass UDS, fallback to HTTP only
 
 > **Transport scope (evidence-based):** Outbound provider API requests - provider/* adapters via provider/transport.js - use plain TCP http/https (hostname + port from baseUrl); UDS socketPath only when a provider config explicitly sets it. UDS, WebSocket, and SSE are **server-inbound** transports only (the MCP/broker socket and streaming responses), not used for outbound provider calls.

@@ -1,4 +1,11 @@
 // Hardened tool-call extractor: strict version of tools/tool-sanitizer.js.
+// REFERENCE-ONLY (Phase AR, audit 16 / review F-13): the live dispatcher
+// (modules/tool-dispatcher/tool-dispatcher.js) uses tools/tool-sanitizer.js,
+// not this file — this hardened extractor has no production caller. It is
+// kept as the reference implementation (allowlist required, bare-JSON off,
+// object args only, cap on all dialects, deterministic ids). Wiring it
+// means swapping it into the dispatcher and re-running the dispatcher
+// tests against the live path. Do not assume it runs in the live gateway.
 // Differences from the original (commit 04a5867), each a found gap:
 //   1. Allowlist is REQUIRED. The original accepted any tool name when no
 //      allowlist was given (allowset null) — an open door, now fail-closed.

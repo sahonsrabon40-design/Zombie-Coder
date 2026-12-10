@@ -1,5 +1,11 @@
 /**
  * integrations.js — optional API connections to external systems
+ * REFERENCE-ONLY (Phase AR, audit 16): no production route requires
+ * this module — no integration is ever connected by the live gateway.
+ * It is kept as the reference implementation (never fatal, never eager,
+ * never silent). Wiring it means requiring it from an admin route (e.g.
+ * GET /api/admin/integrations) and exposing status(). Do not assume it
+ * runs in the live gateway.
  * ═══════════════════════════════════════════════════════════════════════
  * DESIGN CONTRACT (the whole point of this module)
  *

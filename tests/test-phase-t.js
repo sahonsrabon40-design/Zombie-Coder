@@ -212,7 +212,13 @@ async function mainTest() {
   check("default budget keeps the SSOT tail", lastSystemPrompt.includes(SSOT_TAIL));
   await post("/api/config", adminKey, { key: "context_budget_total", value: 1000 });
   await chat(CODE_INPUT);
-  check("small budget cuts the context", lastSystemPrompt.includes("...[context cut]"));
+  // Phase AR (D-22): the persona reserves its space first. A budget the
+  // persona already fills (code-guru's persona alone is ~1.5k chars)
+  // leaves no pack at all — no trimmed pack, so no "...[context cut]"
+  // marker. The cut is still provable: no SSOT layer (head gone) and no
+  // syllabus layer (rule gone), while the persona itself survives.
+  check("small budget cuts the context", !lastSystemPrompt.includes(SSOT_HEAD) && !lastSystemPrompt.includes("PHASE-T-SYLLABUS-RULE"));
+  check("small budget keeps the persona", lastSystemPrompt.includes("You are Code Guru"));
   check("small budget drops the SSOT tail", !lastSystemPrompt.includes(SSOT_TAIL));
   await post("/api/config", adminKey, { key: "context_budget_total", value: 6000 });
 

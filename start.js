@@ -668,7 +668,7 @@ function storeRuntimeConfig(envInfo) {
     // value is a list of real model names: it is written aliased, and
     // an unmapped model is dropped, never written raw (Phase AP, D-27).
     const relevantKeys = [
-      "PORT", "SERVER_PORT", "UDS", "UDS_OPENAI", "UDS_PORT", "APP_URL", "DOMAIN",
+      "PORT", "SERVER_PORT", "UDS", "UDS_PORT", "APP_URL", "DOMAIN",
       "NOTE_ENCRYPTION_KEY", "NOTE_TTL", "MAX_NOTE_SIZE",
       "OPENCODE_MODELS", "GROQ_MODELS", "GEMINI_MODELS",
       "ADMIN_USER", "ADMIN_API_KEY",
@@ -1318,48 +1318,6 @@ process.on("SIGTERM", () => {
   process.exit(0);
 });
 
-function storeModels() {
-  // Capture provider/model configuration from environment variables and
-  // persist a snapshot so the configured models are stored / inspectable.
-  // Mirrors what the server boots with (CUSTOM_PROVIDER_* + built-ins).
-  try {
-    const providers = {};
-    // Phase AP (audit D-27): the snapshot is plaintext on disk, so
-    // model names are written as aliases and URLs without credentials.
-    const aliases = loadModelAliases();
-    for (const k of Object.keys(process.env)) {
-      const m = k.match(/^CUSTOM_PROVIDER_(\d+)_NAME$/);
-      if (m) {
-        const n = m[1];
-        const name = process.env[k];
-        providers[name] = {
-          name,
-          url: scrubRemoteUrl(process.env["CUSTOM_PROVIDER_" + n + "_URL"] || ""),
-          type: process.env["CUSTOM_PROVIDER_" + n + "_TYPE"] || "openai",
-          priority: process.env["CUSTOM_PROVIDER_" + n + "_PRIORITY"] || "",
-          models: aliasModels(
-            String(process.env["CUSTOM_PROVIDER_" + n + "_MODELS"] || "").split(","),
-            aliases,
-          ),
-        };
-      }
-    }
-    const snapshot = {
-      savedAt: new Date().toISOString(),
-      port: process.env.PORT,
-      appUrl: process.env.APP_URL,
-      providers,
-    };
-    const outDir = path.join(__dirname, "data");
-    fs.mkdirSync(outDir, { recursive: true });
-    const outPath = path.join(outDir, "startup-config.json");
-    fs.writeFileSync(outPath, JSON.stringify(snapshot, null, 2), "utf8");
-    console.log("[STORE] Provider/model snapshot saved -> " + outPath);
-  } catch (err) {
-    console.warn("[STORE] Warning — could not save snapshot:", err.message);
-  }
-}
-
 async function startAll() {
   console.log("\n" + "=".repeat(60));
   console.log("  Mission Barisal v" + VERSION + " — START ALL (Full Bootstrap)");
@@ -1461,10 +1419,12 @@ async function startAll() {
 
   // 5a. Port truth after env + config.json resolution. The defaults come from
   // lib/env.js (one source), and local MCP servers are stdio children spawned
-  // by api.js — there is no MCP port range to advertise.
+  // by api.js — there is no MCP port range to advertise. Phase AR (review
+  // F-13): grpc is not listed — transport/grpc.js is reference-only and no
+  // grpc listener is ever started, so advertising its port was a lie.
+  // GRPC_PORT stays reserved in env for that reference transport.
   console.log(
     "[SYSTEM] ports api=" + (process.env.PORT || DEFAULTS.PORT) +
-    " grpc=" + (process.env.GRPC_PORT || DEFAULTS.GRPC_PORT) +
     " bridge=" + (process.env.BRIDGE_PORT || DEFAULTS.BRIDGE_PORT) +
     " mcp=stdio",
   );

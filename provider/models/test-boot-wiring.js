@@ -51,7 +51,9 @@ db.prepare(
 const providers = [
   { id: "opencode", name: "OpenCode", type: "openai", baseUrl: "https://opencode.ai/zen/v1", priority: 6, enabled: true, models: ["a", "b"] },
   { id: "groq", name: "Groq", type: "openai", baseUrl: "https://api.groq.com/openai/v1", priority: 2, enabled: true, models: ["c"] },
-  { id: "custom1", name: "CHANGED", type: "openai", baseUrl: "https://changed.example/v1", priority: 5, enabled: true, models: ["x"] },
+  // Phase AR (audit D-24): custom1's stored priority is 5 but the list says
+  // 2 — the stored (admin-arranged) order must win, not the list order.
+  { id: "custom1", name: "CHANGED", type: "openai", baseUrl: "https://changed.example/v1", priority: 2, enabled: true, models: ["x"] },
 ];
 
 const r = boot({
@@ -69,7 +71,7 @@ assert.equal(r.providersUpdatedEnv, 0);
 assert.equal(r.providersUpdatedDb, 1);
 assert.equal(r.staleProvidersDeleted, 0);
 assert.equal(r.dbProvidersLoaded, 1);
-assert.equal(r.prioritiesNormalized, 3);
+assert.equal(r.prioritiesNormalized, 1);
 assert.deepEqual(r.servedModels, ["c", "x"]);
 assert.equal(r.agentsSeeded, 2);
 assert.equal(r.rulesSeeded, 6);
@@ -87,6 +89,12 @@ assert.equal(c1.api_key, "ENC-XXX");
 assert.equal(c1.base_url, "https://custom.example/v1");
 assert.equal(c1.name, "Custom One");
 assert.equal(c1.models, "x");
+// Phase AR (audit D-24): the stored priority 5 survives the boot — the
+// list said 2, no renumbering happened, and the model row keeps 5 too.
+assert.equal(c1.priority, 5);
+assert.equal(db.prepare("SELECT priority p FROM models WHERE provider='custom1' AND name='x'").get().p, 5);
+assert.equal(db.prepare("SELECT priority p FROM providers WHERE id='groq'").get().p, 2);
+assert.equal(db.prepare("SELECT priority p FROM providers WHERE id='opencode'").get().p, 6);
 assert.equal(db.prepare("SELECT COUNT(*) c FROM agents").get().c, 2);
 assert.equal(db.prepare("SELECT alias FROM agents WHERE id='agent-a'").get().alias, "agent-a-model");
 assert.equal(db.prepare("SELECT COUNT(*) c FROM ethics_rules").get().c, 6);

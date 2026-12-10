@@ -27,7 +27,6 @@ process.env.APP_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "zc-phase-ad-boot-r
 process.env.DATA_DIR = DATA_DIR;
 process.env.DB_SQLITE_PATH = DB_PATH;
 process.env.UDS = path.join(process.env.APP_ROOT, "mcp.sock");
-process.env.UDS_OPENAI = "0";
 process.env.ZC_MODEL = REAL_MODEL;
 process.env.CUSTOM_PROVIDER_1_URL = "http://127.0.0.1:" + CANNED_PORT + "/v1";
 process.env.CUSTOM_PROVIDER_1_MODELS = REAL_MODEL;

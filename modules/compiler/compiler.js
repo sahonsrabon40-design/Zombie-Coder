@@ -1,4 +1,11 @@
 // Compiler — Phase G.
+// REFERENCE-ONLY (Phase AR, audit 16 / review F-04): api.js never
+// requires this module — the live gateway never compiles a written file.
+// It is kept as the reference implementation of write → compile/check
+// → report. Wiring it means calling compileFile from a write path
+// (e.g. the /api/connect write_file branch) with the working-dir
+// manager and the node-syntax-seam checker injected. Do not assume it
+// runs in the live gateway.
 // write → compile/check → report. A written file is never "done" until the
 // compiler has verified it and said so in a structured report. The compiler
 // checks one file and reports; orchestrating a multi-file build belongs to

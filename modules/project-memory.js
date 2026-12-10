@@ -258,40 +258,75 @@ function createProjectMemory(options) {
    * Delete the legacy JSON archives for a project that is already in SQLite.
    * Refuses to delete anything until the import marker exists, so a database
    * failure can never destroy the only copy.
+   * Phase AR (audit D-26): a parse-failed archive used to be deleted with
+   * the rest — the corrupt file was the only copy and it was lost forever.
+   * A file that cannot be read and parsed as JSON is now moved to
+   * `_quarantine/` under the agents dir (kept, never auto-deleted) and
+   * reported; only parseable files are deleted.
    */
   function purgeLegacyFiles(projectDir) {
     const dir = cleanDir(projectDir);
     const meta = readMeta.get(dir);
     if (!meta || !meta.legacy_imported_at) {
-      return { purged: 0, skipped: true, reason: "no_import_marker" };
+      return { purged: 0, quarantined: 0, skipped: true, reason: "no_import_marker" };
     }
     let purged = 0;
+    let quarantined = 0;
     const sdir = sessionsDir(dir);
+    const qdir = path.join(agentsDir(dir), "_quarantine");
+    // Delete one file only after it parses; otherwise quarantine it.
+    // Returns true when the file is gone from its place (deleted or moved).
+    const purgeOne = (absPath, display) => {
+      // Parseable means what the import step can use: a JSON object.
+      // A valid-JSON scalar ("42") is not an archive — quarantine it too,
+      // the same fail-safe direction as a corrupt file.
+      let parseable = false;
+      try {
+        const parsed = safeJson(fs.readFileSync(absPath, "utf8"));
+        parseable = parsed !== null && typeof parsed === "object";
+      } catch (_) {
+        parseable = false;
+      }
+      if (!parseable) {
+        try {
+          fs.mkdirSync(qdir, { recursive: true });
+          let target = path.join(qdir, display);
+          if (fs.existsSync(target)) target = target + "." + Date.now();
+          fs.renameSync(absPath, target);
+          quarantined++;
+          log("WARN", "PROJECT_MEMORY_QUARANTINED", { file: display, target });
+          return true;
+        } catch (err) {
+          log("WARN", "PROJECT_MEMORY_QUARANTINE_FAIL", { file: display, error: err.message });
+          return false;
+        }
+      }
+      try {
+        fs.unlinkSync(absPath);
+        purged++;
+        return true;
+      } catch (err) {
+        log("WARN", "PROJECT_MEMORY_PURGE_SKIP", { file: display, error: err.message });
+        return false;
+      }
+    };
     try {
       for (const file of fs.readdirSync(sdir)) {
         const isArchive = file.startsWith("ctx_") && file.endsWith(".json");
         if (!isArchive && file !== "_index.json") continue;
-        try {
-          fs.unlinkSync(path.join(sdir, file));
-          purged++;
-        } catch (err) {
-          log("WARN", "PROJECT_MEMORY_PURGE_SKIP", { file, error: err.message });
-        }
+        purgeOne(path.join(sdir, file), file);
       }
     } catch (_) {
       /* sessions dir already gone — nothing to purge */
     }
     const memFile = path.join(agentsDir(dir), "memory.json");
     try {
-      if (fs.existsSync(memFile)) {
-        fs.unlinkSync(memFile);
-        purged++;
-      }
+      if (fs.existsSync(memFile)) purgeOne(memFile, "memory.json");
     } catch (err) {
       log("WARN", "PROJECT_MEMORY_PURGE_SKIP", { file: "memory.json", error: err.message });
     }
-    log("INFO", "PROJECT_MEMORY_LEGACY_PURGED", { project: dir, purged });
-    return { purged, skipped: false };
+    log("INFO", "PROJECT_MEMORY_LEGACY_PURGED", { project: dir, purged, quarantined });
+    return { purged, quarantined, skipped: false };
   }
 
   /**

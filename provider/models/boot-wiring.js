@@ -54,30 +54,40 @@ function loadDisabledState(db) {
 }
 
 function normalizePriorities(db, providers) {
-  const entries = [...providers].sort(
+  // Phase AR (audit D-24): the old code renumbered every provider 1..N on
+  // every boot and wrote it back to the models AND providers tables, so an
+  // admin's arranged order was erased on the next restart. The DB is the
+  // runtime truth (DB-first): a stored priority wins over the list order.
+  // Only a provider with no stored row takes its list priority (the seed
+  // order for a fresh boot). This function never writes to the DB —
+  // inserts carry the effective priority, updates never touch it.
+  const stored = new Map();
+  if (db) {
+    try {
+      for (const r of db.prepare("SELECT id, priority FROM providers").all()) {
+        if (Number.isFinite(Number(r.priority))) stored.set(r.id, Number(r.priority));
+      }
+    } catch (_) {
+      // providers table missing on an old DB — list order stands.
+    }
+  }
+  let changed = 0;
+  for (const p of providers) {
+    const listPriority = Number.isFinite(Number(p.priority)) ? Number(p.priority) : 99;
+    if (stored.has(p.id)) {
+      if (stored.get(p.id) !== listPriority) changed++;
+      p.priority = stored.get(p.id);
+    } else {
+      p.priority = listPriority;
+    }
+  }
+  providers.sort(
     (a, b) =>
       (Number.isFinite(Number(a.priority)) ? Number(a.priority) : 99) -
         (Number.isFinite(Number(b.priority)) ? Number(b.priority) : 99) ||
       String(a.id).localeCompare(String(b.id))
   );
-  let changed = 0;
-  entries.forEach((p, index) => {
-    const next = index + 1;
-    if (Number(p.priority) !== next) changed++;
-    p.priority = next;
-  });
-  if (db) {
-    const updModel = db.prepare("UPDATE models SET priority = ? WHERE provider = ?");
-    const updProvider = db.prepare(
-      "UPDATE providers SET priority = ?, updated_at = ? WHERE id = ?"
-    );
-    const now = Date.now();
-    for (const p of entries) {
-      updModel.run(p.priority, p.id);
-      updProvider.run(p.priority, now, p.id);
-    }
-  }
-  return { count: entries.length, changed };
+  return { count: providers.length, changed };
 }
 
 function servedModels(providers) {

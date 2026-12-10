@@ -53,9 +53,18 @@ check("lib/env.js defines parseEnvFile exactly once", (envSrc.match(/function\s+
 
 check(
   "api.js delegates to loadProcessEnv",
-  /loadProcessEnv/.test(apiSrc) && /require\("\.\/lib\/env\.js"\)/.test(apiSrc),
+  /loadProcessEnv/.test(apiSrc) && /require\("\.\/lib\/env(\.js)?"\)/.test(apiSrc),
 );
-check("api.js has no modules/config.js env loader", !/modules\/config\.js/.test(apiSrc));
+// Phase AR (F16): api.js DOES require modules/config.js — for the
+// runtime settings (getRuntimeConfig), not for .env loading. The old
+// assert ("no modules/config.js") conflated the two; modules/config.js
+// has no .env file reader (asserted below), so the correct check is
+// that api.js uses it for runtime config only.
+check(
+  "api.js uses modules/config.js for runtime config, not .env loading",
+  /modules\/config\.js/.test(apiSrc) &&
+    /getRuntimeConfig|getRuntimeValue|setRuntimeConfigValue/.test(apiSrc),
+);
 check("api.js has no loadEnvFile", !/loadEnvFile/.test(apiSrc));
 
 check("start.js delegates to loadProcessEnv", /loadProcessEnv/.test(startSrc));

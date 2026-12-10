@@ -66,7 +66,7 @@ function syncProviders({ db, providers }) {
   const updateEnvProvider = db.prepare(`
     UPDATE providers SET
       name = ?, type = ?, base_url = ?, models = ?, socket_path = ?,
-      priority = ?, enabled = ?, requires_key = ?, updated_at = ?
+      enabled = ?, requires_key = ?, updated_at = ?
     WHERE id = ? AND source = 'env'
   `);
   const updateDbProvider = db.prepare(
@@ -109,7 +109,6 @@ function syncProviders({ db, providers }) {
           p.baseUrl || "",
           modelList,
           p.socketPath || "",
-          priority,
           enabled,
           requiresKey,
           now,

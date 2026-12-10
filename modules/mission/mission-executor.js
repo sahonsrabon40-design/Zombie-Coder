@@ -1,38 +1,46 @@
-// Mission executor — Phase D, step 2.
-// Reference implementation of the migration the step-1 doc lists for the
-// zombiebd repo: the HTTP "mission" path must actually run a mission.
-// What this file wires together (all deterministic, no model call here):
-//   - dispatchMessage: ONE entry point for "chat" and "mission". The old
-//     code had near-identical case "chat" / case "mission" blocks and the
-//     mission one only added a dead `multiAgent: true` flag that nothing
-//     ever read. Here "mission" runs executeMission, "chat" runs
-//     executeSingle, and params.multiAgent is never read at all.
-//   - executeSingle: routeSingle -> one agent call -> verifySingle.
-//   - executeMission: budget check BEFORE any model call (a mission that
-//     does not fit the budget is refused, not started) -> phase1 (each
-//     agent answers once) -> phase2 (debate + challenge, bounded by named
-//     round constants and by maxCalls) -> phase3 (combiner agent writes
-//     the final answer from the verified phase outputs).
-// The model itself is injected as runAgent(agentId, messages) -> string.
-// This file never calls a provider; tests inject a stub. The caller owns
-// runAgent (provider call, masking, streaming) and owns error handling
-// for a failed provider call.
-// Differences from the current zombiebd phase shape (deliberate, see doc):
-//   - No separate intent/alignment/proof model calls. Routing is
-//     deterministic (triggers, step 1), so the intent call is gone;
-//     alignment and proof are folded into the debate round's prompt.
-//     Actual worst case is 3N+1 calls, inside the 5N+2 budget ceiling.
-//   - Per-agent answers are checked with verifyCodeClaims in phase1 and
-//     the issues travel with the result instead of being dropped.
+// Mission executor — the ONE mission implementation (Phase AQ, D-19).
+// The live mission used to live twice: this module (synchronous, test-only)
+// and a second copy in api.js handleMission. A fix in one never reached
+// the other. Now api.js handleMission is a thin wrapper that injects the
+// live dependencies (provider call, sanitization, pusher, [CALL:]
+// resolution) and this module owns the whole 3-phase flow. There is no
+// second copy: grep for executeMission finds only this one.
+//
+// What the mission IS (the user's philosophy, 2026-12-09): if each agent
+// works properly the mission works automatically — the mission is nothing
+// but the orchestration logic that makes the agents debate and check each
+// other. Shared persona means each agent shares the data of its own
+// specific section; everyone divides their own work; then a choreography,
+// debate happens, checking runs — that is all. Mission is
+// NOT outside chat-completion execution; it is kept separate only because
+// running many agents is not always needed. The single-agent path is NOT
+// here — that is runChatLoop in api.js.
+//
+// Flow (all deterministic except the injected agent calls):
+//   - selection: selectMissionAgents (budget check BEFORE any model call)
+//   - phase1: each selected agent answers once
+//   - phase2: debate, then challenge — and the answers are KEPT (Phase AQ,
+//     D-12): every round's answers are recorded in phases.phase2 and fed
+//     back into the context, so the combiner actually sees the debate.
+//     The old code burned these calls and threw the answers away.
+//   - phase3: the combiner writes the final answer from the full context.
+// The model is injected as runAgent(agentId, messages, counter) ->
+// Promise<{ok, answer, reason?}>. This file never calls a provider; the
+// caller owns runAgent (provider call, budget counter) and the sanitize
+// function (required — a real model name in an answer is a leak, and the
+// caller owns the alias map; see Phase AO F-01).
 "use strict";
 
 const router = require("./mission-router.js");
 
-// Named round limits. The current code hardcodes `rounds: 1` inside phase2
-// with no name and no call ceiling; here the limits are constants the
-// budget check and the loop both read.
+// Named round limits. The budget check and the loops both read them.
 const MAX_DEBATE_ROUNDS = 1;
 const MAX_CHALLENGE_ROUNDS = 1;
+// Debate notes fed back to the model are bounded: one answer is capped,
+// and the whole debate section is capped. The full answers stay in the
+// returned phases record (observable); only the model's context is cut.
+const DEBATE_NOTE_CHARS = 1500;
+const DEBATE_CONTEXT_CHARS = 4000;
 
 function fail(message) {
   throw new Error("mission-executor: " + message);
@@ -42,46 +50,75 @@ function isNonEmptyString(value) {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-// The single agent-call seam. The current code has four near-identical
-// agentFn wrappers (puzzle piece 1); this reference has exactly one place
-// that calls an agent, and both paths go through it.
-function callAgent(runAgent, agentId, messages, counter) {
+// One debate/challenge note, capped for the model's context. The record
+// keeps the full answer; this is only the copy fed back in.
+function truncateNote(answer) {
+  if (answer.length <= DEBATE_NOTE_CHARS) return answer;
+  return answer.slice(0, DEBATE_NOTE_CHARS) + "\n…[debate note cut]";
+}
+
+// The context every agent call sees: phase-1 answers, then the debate
+// and challenge notes so far (newest kept when the cap bites — the
+// oldest notes are dropped first, never the phase-1 base).
+function buildMissionContext(phase1, notes) {
+  const base = phase1.map((p) => "[" + p.agentId + "] " + p.answer).join("\n");
+  if (!notes.length) return base;
+  const render = (list) =>
+    list.map((n) => "[" + n.agentId + " " + n.kind + "] " + truncateNote(n.answer)).join("\n");
+  let kept = notes.slice();
+  let text = base + "\n" + render(kept);
+  while (kept.length > 1 && text.length > DEBATE_CONTEXT_CHARS) {
+    kept = kept.slice(1);
+    text = base + "\n" + render(kept);
+  }
+  if (text.length <= DEBATE_CONTEXT_CHARS) return text;
+  return text.slice(0, DEBATE_CONTEXT_CHARS) + "\n…[mission context cut]";
+}
+
+// A push never throws and never breaks the mission.
+async function safePush(pusher, fn) {
+  if (!pusher) return;
+  try {
+    await fn(pusher);
+  } catch (_) {
+    // The mission continues; the push is best-effort by design.
+  }
+}
+
+// The single agent-call seam. Every agent call in every phase goes
+// through here, so the call ceiling is enforced in exactly one place.
+// The COUNTER belongs to runAgent: it increments counter.callsUsed once
+// per provider call it makes (callModel does — including fallbacks, so
+// the count is real attempts, not wishes). The executor only checks the
+// ceiling before each call and validates the answer after; it never
+// increments, or one call would count twice.
+async function callAgent(runAgent, agentId, messages, counter) {
   if (counter.callsUsed >= counter.maxCalls) {
     return { ok: false, reason: "call-budget-exceeded", callsUsed: counter.callsUsed };
   }
-  const answer = runAgent(agentId, messages);
-  counter.callsUsed += 1;
-  if (!isNonEmptyString(answer)) {
+  const called = await runAgent(agentId, messages, counter);
+  if (!called || !called.ok) {
+    return {
+      ok: false,
+      reason: (called && called.reason) || "provider-failed",
+      agentId,
+      callsUsed: counter.callsUsed,
+    };
+  }
+  if (!isNonEmptyString(called.answer)) {
     return { ok: false, reason: "empty-agent-answer", agentId, callsUsed: counter.callsUsed };
   }
-  return { ok: true, answer, callsUsed: counter.callsUsed };
+  return { ok: true, answer: called.answer, callsUsed: counter.callsUsed };
 }
 
-// Single-agent path: one route, one call, one verification. No debate.
-function executeSingle(input, pool, runAgent, opts = {}) {
-  const route = router.routeSingle(input, pool, { agentId: opts.agentId });
-  if (!route.ok) return { ok: false, kind: "single", reason: route.reason, agentId: route.agentId };
-  const counter = { callsUsed: 0, maxCalls: 1 };
-  const called = callAgent(runAgent, route.agentId, [{ role: "user", content: String(input) }], counter);
-  if (!called.ok) {
-    return { ok: false, kind: "single", agentId: route.agentId, reason: called.reason, callsUsed: called.callsUsed };
-  }
-  const verification = router.verifySingle(called.answer, input);
-  return {
-    ok: true,
-    kind: "single",
-    agentId: route.agentId,
-    domain: route.domain,
-    reason: route.reason,
-    answer: called.answer,
-    verification,
-    callsUsed: counter.callsUsed,
-  };
-}
-
-// Mission path. Refuses before the first call when the budget does not fit;
-// every later step counts its calls against the same ceiling.
-function executeMission(input, pool, runAgent, opts = {}) {
+// Mission path. Refuses before the first call when the budget does not
+// fit; every later step counts its calls against the same ceiling.
+async function executeMission(input, pool, runAgent, opts = {}) {
+  if (typeof runAgent !== "function") fail("runAgent must be a function");
+  if (!opts || typeof opts.sanitize !== "function") fail("opts.sanitize must be a function");
+  const sanitize = opts.sanitize;
+  const verify = typeof opts.verify === "function" ? opts.verify : router.verifyCodeClaims;
+  const pusher = opts.pusher || null;
   const selection = router.selectMissionAgents(input, pool, { budget: opts.budget });
   if (!selection.ok) {
     return {
@@ -97,72 +134,102 @@ function executeMission(input, pool, runAgent, opts = {}) {
   const counter = { callsUsed: 0, maxCalls: budget.maxCalls };
   const text = String(input);
 
-  // Phase 1: each selected agent answers once, in parallel in the real
-  // server; sequentially here because runAgent is synchronous in tests.
+  await safePush(pusher, (p) => p.pushLog("start", "mission started: " + selection.agents.join(", ")));
+
+  // Phase 1: each selected agent answers once (parallel in the live server).
   const phase1 = [];
   for (const agentId of selection.agents) {
-    const called = callAgent(runAgent, agentId, [{ role: "user", content: text }], counter);
+    await safePush(pusher, (p) => p.pushAgentStatus(agentId, "working"));
+    const called = await callAgent(runAgent, agentId, [{ role: "user", content: text }], counter);
     if (!called.ok) {
       return { ok: false, kind: "mission", reason: called.reason, agentId, agents: selection.agents, callsUsed: counter.callsUsed };
     }
-    phase1.push({ agentId, answer: called.answer, codeIssues: router.verifyCodeClaims(called.answer) });
-  }
-
-  // Phase 2: debate, then challenge. Each round gives every agent one call
-  // with the other agents' phase-1 answers as context. The loop is bounded
-  // by the named round constants AND by the call ceiling; whichever hits
-  // first stops it. A runaway agent cannot add calls.
-  const phase2 = { debateRounds: 0, challengeRounds: 0, stopped: null };
-  const context = phase1.map((p) => "[" + p.agentId + "] " + p.answer).join("\n");
-  for (let round = 0; round < MAX_DEBATE_ROUNDS; round += 1) {
-    if (counter.callsUsed >= counter.maxCalls) {
-      phase2.stopped = "call-budget-exceeded";
-      break;
-    }
-    for (const agentId of selection.agents) {
-      const called = callAgent(runAgent, agentId, [
-        { role: "user", content: text },
-        { role: "user", content: "Other agents said:\n" + context + "\nDebate: agree, disagree with evidence, or correct." },
-      ], counter);
-      if (!called.ok) {
-        phase2.stopped = called.reason;
-        break;
+    // Strip real model names before the answer is kept or returned.
+    const answer = sanitize(called.answer);
+    if (typeof opts.onAgentAnswer === "function") {
+      try {
+        await opts.onAgentAnswer(agentId, answer);
+      } catch (_) {
+        // Saving memory never breaks the mission.
       }
     }
-    if (phase2.stopped) break;
+    phase1.push({ agentId, answer, codeIssues: verify(answer) });
+  }
+  await safePush(pusher, (p) => p.pushLog("phase", "phase1 done: " + phase1.length + " agents"));
+
+  // Phase 2: debate, then challenge. Each round gives every agent one
+  // call with the context so far — and the answers are KEPT: they join
+  // the notes, the context is rebuilt, and the combiner sees them. The
+  // loop is bounded by the named round constants AND by the call
+  // ceiling; whichever hits first stops it. A runaway agent cannot
+  // add calls.
+  const phase2 = { debateRounds: 0, challengeRounds: 0, stopped: null, debate: [], challenge: [] };
+  const notes = [];
+  const context = () => buildMissionContext(phase1, notes);
+  for (let round = 0; round < MAX_DEBATE_ROUNDS; round += 1) {
+    if (counter.callsUsed >= counter.maxCalls) { phase2.stopped = "call-budget-exceeded"; break; }
+    let failed = null;
+    const roundAnswers = [];
+    for (const agentId of selection.agents) {
+      const called = await callAgent(runAgent, agentId, [
+        { role: "user", content: text },
+        { role: "user", content: "Other agents said:\n" + context() + "\nDebate: agree, disagree with evidence, or correct." },
+      ], counter);
+      if (!called.ok) { failed = called.reason; break; }
+      const answer = sanitize(called.answer);
+      roundAnswers.push({ agentId, answer, codeIssues: verify(answer) });
+    }
+    if (failed) { phase2.stopped = failed; break; }
+    for (const a of roundAnswers) notes.push({ agentId: a.agentId, answer: a.answer, kind: "debate" });
+    phase2.debate.push(...roundAnswers);
     phase2.debateRounds += 1;
   }
   if (!phase2.stopped) {
     for (let round = 0; round < MAX_CHALLENGE_ROUNDS; round += 1) {
-      if (counter.callsUsed >= counter.maxCalls) {
-        phase2.stopped = "call-budget-exceeded";
-        break;
-      }
+      if (counter.callsUsed >= counter.maxCalls) { phase2.stopped = "call-budget-exceeded"; break; }
+      let failed = null;
+      const roundAnswers = [];
       for (const agentId of selection.agents) {
-        const called = callAgent(runAgent, agentId, [
+        const called = await callAgent(runAgent, agentId, [
           { role: "user", content: text },
-          { role: "user", content: "Challenge the claims so far with evidence. Context:\n" + context },
+          { role: "user", content: "Challenge the claims so far with evidence. Context:\n" + context() },
         ], counter);
-        if (!called.ok) {
-          phase2.stopped = called.reason;
-          break;
-        }
+        if (!called.ok) { failed = called.reason; break; }
+        const answer = sanitize(called.answer);
+        roundAnswers.push({ agentId, answer, codeIssues: verify(answer) });
       }
-      if (phase2.stopped) break;
+      if (failed) { phase2.stopped = failed; break; }
+      for (const a of roundAnswers) notes.push({ agentId: a.agentId, answer: a.answer, kind: "challenge" });
+      phase2.challenge.push(...roundAnswers);
       phase2.challengeRounds += 1;
     }
   }
 
-  // Phase 3: the combiner (quality role) writes the final answer from the
-  // phase-1 outputs. Its own claims are checked too.
+  // Phase 3: the combiner writes the final answer from the full context
+  // (phase-1 answers + debate + challenge notes). Its own claims are
+  // checked too.
   const combinerId = selection.combiner || selection.agents[0];
-  const combined = callAgent(runAgent, combinerId, [
+  const combined = await callAgent(runAgent, combinerId, [
     { role: "user", content: text },
-    { role: "user", content: "Combine these verified answers into one final answer. Keep file/path/line references and test evidence; drop unsupported claims.\n" + context },
+    { role: "user", content: "Combine these verified answers into one final answer. Keep file/path/line references and test evidence; drop unsupported claims.\n" + context() },
   ], counter);
   if (!combined.ok) {
     return { ok: false, kind: "mission", reason: combined.reason, agentId: combinerId, agents: selection.agents, callsUsed: counter.callsUsed };
   }
+  // Strip real model names from the final answer too — and sanitize
+  // AGAIN after [CALL:] resolution (Phase AO F-01): the delegated
+  // answers spliced in by resolveCalls are raw provider text.
+  const finalRaw = sanitize(combined.answer);
+  let final = finalRaw;
+  let agentCalls;
+  if (typeof opts.resolveCalls === "function") {
+    const resolved = await opts.resolveCalls(finalRaw, combinerId, counter);
+    final = sanitize(resolved.text);
+    agentCalls = resolved.agentCalls;
+  }
+  const finalIssues = verify(final);
+  await safePush(pusher, (p) => p.pushOutput(final));
+  await safePush(pusher, (p) => p.pushDone({ callsUsed: counter.callsUsed, maxCalls: budget.maxCalls, agents: selection.agents }));
   return {
     ok: true,
     kind: "mission",
@@ -174,30 +241,18 @@ function executeMission(input, pool, runAgent, opts = {}) {
     callsUsed: counter.callsUsed,
     maxCalls: budget.maxCalls,
     phases: { phase1, phase2 },
-    final: combined.answer,
-    finalIssues: router.verifyCodeClaims(combined.answer),
+    final,
+    finalIssues,
+    agentCalls,
   };
-}
-
-// One entry point for incoming messages. `msg.type` decides the path:
-// "chat" -> single agent, "mission" -> multi-agent mission. Anything else
-// fails instead of guessing. `msg.params.multiAgent` is deliberately NOT
-// read: the flag was dead in the old code (set but never checked) and the
-// migration deletes it; the path is chosen by type alone.
-function dispatchMessage(msg, pool, runAgent, opts = {}) {
-  if (!msg || typeof msg !== "object") fail("msg must be an object");
-  if (typeof runAgent !== "function") fail("runAgent must be a function");
-  const type = msg.type;
-  if (type === "chat") return executeSingle(msg.input, pool, runAgent, { agentId: msg.agentId });
-  if (type === "mission") return executeMission(msg.input, pool, runAgent, opts);
-  return { ok: false, kind: null, reason: "unknown-message-type", type: type === undefined ? null : String(type) };
 }
 
 module.exports = {
   MAX_DEBATE_ROUNDS,
   MAX_CHALLENGE_ROUNDS,
+  DEBATE_NOTE_CHARS,
+  DEBATE_CONTEXT_CHARS,
   callAgent,
-  executeSingle,
+  buildMissionContext,
   executeMission,
-  dispatchMessage,
 };

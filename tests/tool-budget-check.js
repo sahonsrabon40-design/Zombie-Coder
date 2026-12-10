@@ -267,13 +267,21 @@ if (mcpTools) {
 }
 
 // ─── 4. provider/tools.prepare honors the effective max ──────────────────
+// Phase AQ (review F13): a NULL supports_tools is "unknown ⇒ DENY", the
+// same rule as provider/index.js and model-registry.js. The cap checks
+// below use an explicit 1 (the test is about the cap, not the NULL
+// rule); the NULL case is proven separately right after.
 toolRegister.setDatabase({
-  prepare: () => ({ get: () => ({ supports_tools: null }) }),
+  prepare: () => ({ get: () => ({ supports_tools: 1 }) }),
 });
 const preparedCapped = toolRegister.prepare("capped", "m", synthetic, {
   capabilities: { maxTools: 5 },
 });
 const preparedCloud = toolRegister.prepare("opencode", "m", synthetic, {});
+toolRegister.setDatabase({
+  prepare: () => ({ get: () => ({ supports_tools: null }) }),
+});
+const preparedNull = toolRegister.prepare("opencode", "m", synthetic, {});
 toolRegister.setDatabase(null);
 
 check(
@@ -287,6 +295,11 @@ check(
   preparedCloud.length === 24 &&
     preparedCloud.some((tool) => tool.function.name === "tts__tts_speak"),
   "count=" + preparedCloud.length,
+);
+check(
+  "prepare(NULL supports_tools) denies tools",
+  preparedNull === undefined,
+  "NULL capability must not grant tools",
 );
 
 // ─── 5. Config defaults + boot gate ──────────────────────────────────────

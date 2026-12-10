@@ -360,7 +360,7 @@ function createPlanner(opts = {}) {
 
   // Runs execute() only when the gate passes. On refusal execute is
   // never called, so no agent call can happen before a valid plan.
-  // The executor's wiring is: guardedExecute(plan, () => dispatchMessage(...)).
+  // The executor's wiring is: guardedExecute(plan, () => executeMission(...)).
   function guardedExecute(plan, execute) {
     const gate = planGate(plan);
     if (!gate.ok) return { ok: false, reason: "no-valid-plan", reasons: gate.reasons };

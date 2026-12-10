@@ -70,8 +70,14 @@ function adapterFor(cfg) {
 // ─── Capability lookup (DB-direct, no hardcoding) ─────────────────────
 // mode: "tools" | "media" | "stream"
 // A missing DB handle or a failed query denies: an unproven capability must
-// not be granted. A stored NULL/absent row is still "unknown ⇒ allow", since
-// the DB did not veto it.
+// not be granted. Phase AQ (review F13): a stored NULL — or a model with
+// no DB row at all — is "unknown ⇒ DENY", the same rule as
+// provider/models/model-registry.js supportsCapability. The two places
+// used to disagree (NULL meant allow here, deny there); now they agree.
+// A capability is granted only by an explicit 1 in the DB, or by the
+// caller's explicit capabilities override (api.js forces {tools:true}
+// when it offers the dispatcher tool — evidence-based, the live gate
+// proved the served model returns tool_calls).
 let MODELS_DB = null;
 let capabilityWarned = false;
 function capabilityUnknown(reason, err) {
@@ -101,9 +107,9 @@ function supports(providerId, modelName, mode) {
     const row = MODELS_DB.prepare(
       "SELECT " + col + " FROM models WHERE provider = ? AND (name = ? OR api_model = ?) LIMIT 1",
     ).get(providerId, modelName, modelName);
-    if (!row) return true;                       // not in DB ⇒ assume yes
+    if (!row) return false;                      // not in DB ⇒ unproven ⇒ deny
     const v = row[col];
-    if (v === null || v === undefined) return true;
+    if (v === null || v === undefined) return false;
     return v === 1 || v === true || v === "1";
   } catch (e) {
     capabilityUnknown("query_failed", e);

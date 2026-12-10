@@ -67,7 +67,7 @@ const crypto = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 
 const { loadProcessEnv, DEFAULTS, resolveRuntimePaths } = require("./lib/env");
-const { limit: sizeLimit } = require("./lib/size-budget");
+const { limit: sizeLimit, trimMessages } = require("./lib/size-budget");
 const { boot } = require("./provider/models/boot-wiring");
 const { loadDbProviders, syncProviders } = require("./provider/models/provider-mirror");
 const secretStore = require("./lib/secret-store");
@@ -83,14 +83,10 @@ const { hasLeak, scrubLeak } = require("./modules/client-trust/client-trust");
 const { configForId, chat, chatStream, setDatabase } = require("./provider/index");
 const {
   routeSingle,
-  selectMissionAgents,
   verifySingle,
   verifyCodeClaims,
 } = require("./modules/mission/mission-router");
-const {
-  MAX_DEBATE_ROUNDS,
-  MAX_CHALLENGE_ROUNDS,
-} = require("./modules/mission/mission-executor");
+const { executeMission } = require("./modules/mission/mission-executor");
 // Phase C: one dispatcher tool per session (the model never sees the catalog).
 const { createSession, buildDispatcherTool, dispatch } = require("./modules/tool-dispatcher/tool-dispatcher");
 // Phase L: the tool execution loop (P0 gap #23) + safe builtin tools.
@@ -645,6 +641,15 @@ async function callProviderOnce(agentId, resolved, candidate, messages, tools, o
 // Counts against the caller's budget, fails closed on every missing
 // piece (no model, no provider row, no config, empty answer).
 async function callModel(agentId, messages, counter, tools, opts) {
+  // Phase AQ (D-15): the per-call byte cap is enforced here, the one
+  // place every provider call passes through — chat, mission, stream,
+  // WS. System messages stay; the oldest turns are dropped until the
+  // budget fits; the newest turn is never dropped.
+  const trimmed = trimMessages(messages);
+  if (trimmed.dropped > 0) {
+    console.warn("[BUDGET] callModel trimmed " + trimmed.dropped + " message(s): " + trimmed.bytes + " bytes over SESSION_MAX_BYTES=" + trimmed.limit);
+  }
+  messages = trimmed.messages;
   if (counter.callsUsed >= counter.maxCalls) {
     return { ok: false, reason: "call-budget-exceeded", callsUsed: counter.callsUsed };
   }
@@ -780,6 +785,13 @@ async function callProviderStreamOnce(agentId, resolved, candidate, messages, to
 // token is sent — once tokens flow, a failure ends the stream (the client
 // already saw the tokens, so a second provider's tokens would mix in).
 async function callModelStream(agentId, messages, counter, tools, onToken, opts) {
+  // Phase AQ (D-15): same byte cap as callModel — the streaming path
+  // is a provider call too, and it used to skip the cap entirely.
+  const trimmed = trimMessages(messages);
+  if (trimmed.dropped > 0) {
+    console.warn("[BUDGET] callModelStream trimmed " + trimmed.dropped + " message(s): " + trimmed.bytes + " bytes over SESSION_MAX_BYTES=" + trimmed.limit);
+  }
+  messages = trimmed.messages;
   if (counter.callsUsed >= counter.maxCalls) {
     return { ok: false, reason: "call-budget-exceeded", callsUsed: counter.callsUsed };
   }
@@ -855,6 +867,42 @@ function lastUserInput(messages) {
   return null;
 }
 
+// Phase AQ (D-14): bound a client message list before it reaches the
+// model — at most MAX_HISTORY turns and MAX_HISTORY_CHARS characters,
+// oldest non-system turns dropped first, the newest turn never dropped.
+// keepSystem keeps system messages (the web interpreter's own: its
+// generic prompt + the search context); the /v1 path drops client
+// system messages — the gateway builds its own system prompt and a
+// client system message must never smuggle one in.
+function boundedHistory(messages, keepSystem) {
+  const turns = (Array.isArray(messages) ? messages : []).filter(
+    (m) => m && typeof m.content === "string" &&
+      (m.role === "user" || m.role === "assistant" || (keepSystem && m.role === "system")),
+  );
+  const maxCount = sizeLimit("MAX_HISTORY");
+  const maxChars = sizeLimit("MAX_HISTORY_CHARS");
+  const system = turns.filter((m) => m.role === "system");
+  let rest = turns.filter((m) => m.role !== "system");
+  const chars = (list) => list.reduce((n, m) => n + m.content.length, 0);
+  while (rest.length > 1 && (system.length + rest.length > maxCount || chars(system.concat(rest)) > maxChars)) {
+    rest.shift();
+  }
+  return system.concat(rest);
+}
+
+// Phase AQ (D-18): the input checks runChatLoop does, as one helper so
+// the SSE path can run them BEFORE sending headers. A bad input gets a
+// JSON 400 on both paths — never a 200 followed by an error event.
+function validateChatInput(body) {
+  const messages = Array.isArray(body.messages) ? body.messages : null;
+  if (!messages) return { ok: false, status: 400, error: "messages must be an array" };
+  const input = lastUserInput(messages);
+  if (!input) return { ok: false, status: 400, error: "no user message" };
+  const route = routeSingle(input, state.pool, { agentId: body.agentId });
+  if (!route.ok) return { ok: false, status: 400, error: route.reason, agentId: route.agentId };
+  return { ok: true, input, route };
+}
+
 // Phase Z: resolve [CALL:agent-id] markers in one answer (gap #39).
 // One shared helper for chat (runChatLoop) and mission (handleMission),
 // so the wiring is written once. The target agent answers ONLY the
@@ -902,21 +950,28 @@ function agentCallsField(resolved) {
 // and the loop are written once. makeChat(agentId, counter) returns the
 // loop's chat function: async (msgs, tools) => {ok, content, tool_calls, error}.
 async function runChatLoop(body, makeChat, usageCtx, contextCtx) {
-  const messages = Array.isArray(body.messages) ? body.messages : null;
-  if (!messages) return { ok: false, status: 400, error: "messages must be an array" };
-  const input = lastUserInput(messages);
-  if (!input) return { ok: false, status: 400, error: "no user message" };
-  const route = routeSingle(input, state.pool, { agentId: body.agentId });
-  if (!route.ok) return { ok: false, status: 400, error: route.reason, agentId: route.agentId };
+  const checked = validateChatInput(body);
+  if (!checked.ok) return { ok: false, status: checked.status, error: checked.error, agentId: checked.agentId };
+  const input = checked.input;
+  const route = checked.route;
   const counter = { callsUsed: 0, maxCalls: 6 };
-  // The model sees ONE dispatcher tool (tool-dispatcher). When it calls a tool,
-  // the loop (tool-loop) validates the call, runs it, and feeds the result
-  // back; when it does not call a tool, this is exactly one provider
-  // call, as before. Only safe builtins are offered here (get_time,
-  // calculate) — no privileged tools, no file access. Phase Q: an admin
-  // can disable a tool (POST /api/admin/tools); a disabled tool is not
-  // offered, so the model cannot call it.
-  const offeredTools = BUILTIN_TOOLS.filter((t) => !state.usage || state.usage.isToolEnabled(t.name));
+  // Phase AQ (D-14/D-17): the loop starts from the BOUNDED client
+  // history — not just the last user message. A caller may supply
+  // prebuilt messages (web chat: history + search context, system
+  // messages kept); otherwise the bounded client history is used
+  // (client system messages dropped — the gateway builds its own).
+  // Either way the newest turn survives and the history is capped.
+  const startMessages = Array.isArray(body.chatMessages)
+    ? boundedHistory(body.chatMessages, true)
+    : boundedHistory(body.messages, false);
+  // Phase AQ (D-17): a caller may restrict the offered tools by name
+  // (web chat: the interpreter's allowlist). No restriction means the
+  // full builtin set, as before.
+  const allowedNames = Array.isArray(body.allowedTools) ? body.allowedTools : null;
+  const offeredTools = BUILTIN_TOOLS.filter((t) =>
+    (!allowedNames || allowedNames.includes(t.name)) &&
+    (!state.usage || state.usage.isToolEnabled(t.name)),
+  );
   const session = createSession({ tools: offeredTools, surface: "web-chat" });
   const dispatcherTool = buildDispatcherTool(session);
   const chatFn = makeChat(route.agentId, counter);
@@ -928,7 +983,7 @@ async function runChatLoop(body, makeChat, usageCtx, contextCtx) {
       execute: createBuiltinExecutor().execute,
       maxIterations: 5,
     });
-    const looped = await loop.run([{ role: "user", content: input }], [dispatcherTool]);
+    const looped = await loop.run(startMessages, [dispatcherTool]);
     called = {
       ok: looped.ok,
       answer: looped.answer,
@@ -937,7 +992,7 @@ async function runChatLoop(body, makeChat, usageCtx, contextCtx) {
       reason: looped.reason,
     };
   } else {
-    const one = await chatFn([{ role: "user", content: input }], undefined);
+    const one = await chatFn(startMessages, undefined);
     called = {
       ok: one.ok,
       answer: one.content || "",
@@ -1032,6 +1087,14 @@ async function handleChat(body, usageCtx, contextCtx) {
 // told whether the answer passed. A provider failure ends the stream with
 // an error event (no [DONE]).
 async function handleChatStream(body, res, usageCtx, contextCtx) {
+  // Phase AQ (D-18): validate BEFORE sending headers. A bad input gets
+  // a JSON 400 — the old code sent 200 first and then an SSE error
+  // event, so the same bad input answered 400 on JSON and 200 on SSE.
+  const checked = validateChatInput(body);
+  if (!checked.ok) {
+    sendJson(res, checked.status, { error: checked.error, agentId: checked.agentId });
+    return;
+  }
   res.writeHead(200, {
     "content-type": "text/event-stream",
     "cache-control": "no-cache",
@@ -1176,36 +1239,63 @@ async function streamWsChat(msg, user, onDelta) {
 // interpreter's messages (its system prompt is already built in, so no
 // persona is prepended — opts.systemPrompt === null). Throws the
 // provider's fixed reason on failure, so the route can map it to a 503.
-async function webChatReply({ messages }, usageCtx, contextCtx) {
-  const input = lastUserInput(messages);
-  const route = routeSingle(input || "", state.pool, {});
-  if (!route.ok) throw new Error(route.reason);
-  const counter = { callsUsed: 0, maxCalls: 6 };
-  const r = await callModel(route.agentId, messages, counter, undefined, { systemPrompt: null, usage: usageCtx, context: contextCtx });
-  if (!r.ok) throw new Error(r.reason);
-  return { reply: sanitizeAnswer(r.answer) };
+// Phase AQ (D-17): the web UI's chat is the SAME chat-completion
+// execution as /v1/chat/completions, so it runs through the same shared
+// path (runChatLoop) — the routed agent's persona + context pack (no
+// systemPrompt:null anymore), the bounded history the interpreter
+// built, and the interpreter's tool allowlist. The interpreter's own
+// generic system message stays as the first message (the pack is
+// prepended ahead of it by callProviderOnce); the search results travel
+// as the webContext system message. Tools: the delegate's names are
+// intersected with the builtins inside runChatLoop — the web catalog's
+// only tool today is web_search, which is already delivered as context,
+// so no dispatcher tool is offered until the catalog gains an
+// executable builtin (then it appears automatically, no code change).
+async function webChatReply({ messages, tools }, usageCtx, contextCtx) {
+  const out = await runChatLoop(
+    { messages, chatMessages: messages, allowedTools: tools },
+    (agentId, counter) => async (msgs, t) => {
+      const r = await callModel(agentId, msgs, counter, t, { usage: usageCtx, context: contextCtx });
+      return { ok: r.ok, content: r.answer || "", tool_calls: r.tool_calls || null, error: r.reason };
+    },
+    usageCtx, contextCtx,
+  );
+  if (!out.ok) throw new Error(out.error);
+  const answer = sanitizeAnswer(out.answer);
+  saveAgentTurn(out.agentId, contextCtx, lastUserInput(messages), answer);
+  return { reply: answer };
 }
 
 // The web interpreter's streamChat delegate (Phase P): an async iterable
 // of token strings, fed by callModelStream. A queue + poll bridges the
 // callback (onToken) and the async iterator; the interpreter frames the
-// tokens (frameStream) and the route writes them as SSE.
-async function* streamWebTokens({ messages }, usageCtx, contextCtx) {
-  const input = lastUserInput(messages);
-  const route = routeSingle(input || "", state.pool, {});
-  if (!route.ok) throw new Error(route.reason);
-  const counter = { callsUsed: 0, maxCalls: 6 };
+// tokens (frameStream) and the route writes them as SSE. Phase AQ (D-17):
+// same shared path as webChatReply — persona + pack, bounded history,
+// the interpreter's tool allowlist.
+async function* streamWebTokens({ messages, tools }, usageCtx, contextCtx) {
   const queue = [];
   let done = false;
   let failure = null;
+  let agentId = null;
   const run = (async () => {
     try {
-      const r = await callModelStream(
-        route.agentId, messages, counter, undefined,
-        (token) => { queue.push(token); },
-        { systemPrompt: null, usage: usageCtx, context: contextCtx },
+      const out = await runChatLoop(
+        { messages, chatMessages: messages, allowedTools: tools },
+        (id, counter) => {
+          agentId = id;
+          return async (msgs, t) => {
+            const r = await callModelStream(
+              id, msgs, counter, t,
+              (token) => { queue.push(token); },
+              { usage: usageCtx, context: contextCtx },
+            );
+            return { ok: r.ok, content: r.answer || "", tool_calls: r.tool_calls || null, error: r.reason };
+          };
+        },
+        usageCtx, contextCtx,
       );
-      if (!r.ok) failure = new Error(r.reason);
+      if (!out.ok) failure = new Error(out.error);
+      else if (agentId) saveAgentTurn(agentId, contextCtx, lastUserInput(messages), sanitizeAnswer(out.answer));
     } catch (e) { failure = e; }
     done = true;
   })();
@@ -1218,127 +1308,57 @@ async function* streamWebTokens({ messages }, usageCtx, contextCtx) {
   if (failure) throw failure;
 }
 
+// Phase AQ (D-19): the mission lives in ONE place now —
+// modules/mission/mission-executor.js executeMission. This function is
+// only the thin wrapper that injects the live dependencies (provider
+// call, sanitization, pusher, [CALL:] resolution) and maps the result
+// to an HTTP status. The old second copy of the 3-phase flow that lived
+// here is gone; a fix in the executor reaches every mission caller.
 async function handleMission(body, usageCtx, contextCtx) {
   const input = typeof body.input === "string" ? body.input : lastUserInput(body.messages);
   if (!input || !input.trim()) return { status: 400, body: { error: "no mission input" } };
-  const selection = selectMissionAgents(input, state.pool, { budget: body.budget });
-  if (!selection.ok) {
-    return { status: 400, body: { error: selection.budgetCheck.reason, agents: selection.agents, calls: selection.calls } };
-  }
-  const budget = selection.budget;
-  const counter = { callsUsed: 0, maxCalls: budget.maxCalls };
   const text = String(input);
-  // Phase AF (#72): mission progress is pushed to SSE subscribers of
-  // the mission channel (in-house pusher, same events as the old
-  // Pusher.com client). A push never throws and never breaks the
-  // mission — a failed push is a returned reason, not an error here.
-  if (state.pusher) await state.pusher.pushLog("start", "mission started: " + selection.agents.join(", "));
-
-  // Phase 1: each selected agent answers once (parallel in the live server).
-  const phase1 = [];
-  const realNames = realModelNames();
-  for (const agentId of selection.agents) {
-    if (state.pusher) await state.pusher.pushAgentStatus(agentId, "working");
-    const called = await callModel(agentId, [{ role: "user", content: text }], counter, undefined, { usage: usageCtx, context: contextCtx });
-    if (!called.ok) {
-      return { status: 503, body: { error: called.reason, agentId, agents: selection.agents, callsUsed: counter.callsUsed } };
-    }
-    // Strip real model names before the answer is kept or returned (M5).
-    const answer = sanitizeAnswer(called.answer);
-    // Phase R: each agent remembers what it said (layer 3).
-    saveAgentTurn(agentId, contextCtx, text, answer);
-    phase1.push({ agentId, answer, codeIssues: verifyCodeClaims(answer, realNames) });
-  }
-  if (state.pusher) await state.pusher.pushLog("phase", "phase1 done: " + phase1.length + " agents");
-
-  // Phase 2: debate, then challenge. Bounded by the round constants AND
-  // by the call ceiling; whichever hits first stops it.
-  const phase2 = { debateRounds: 0, challengeRounds: 0, stopped: null };
-  const context = phase1.map((p) => "[" + p.agentId + "] " + p.answer).join("\n");
-  for (let round = 0; round < MAX_DEBATE_ROUNDS; round += 1) {
-    if (counter.callsUsed >= counter.maxCalls) { phase2.stopped = "call-budget-exceeded"; break; }
-    let failed = null;
-    for (const agentId of selection.agents) {
-      const called = await callModel(agentId, [
-        { role: "user", content: text },
-        { role: "user", content: "Other agents said:\n" + context + "\nDebate: agree, disagree with evidence, or correct." },
-      ], counter, undefined, { usage: usageCtx, context: contextCtx });
-      if (!called.ok) { failed = called.reason; break; }
-    }
-    if (failed) { phase2.stopped = failed; break; }
-    phase2.debateRounds += 1;
-  }
-  if (!phase2.stopped) {
-    for (let round = 0; round < MAX_CHALLENGE_ROUNDS; round += 1) {
-      if (counter.callsUsed >= counter.maxCalls) { phase2.stopped = "call-budget-exceeded"; break; }
-      let failed = null;
-      for (const agentId of selection.agents) {
-        const called = await callModel(agentId, [
-          { role: "user", content: text },
-          { role: "user", content: "Challenge the claims so far with evidence. Context:\n" + context },
-        ], counter, undefined, { usage: usageCtx, context: contextCtx });
-        if (!called.ok) { failed = called.reason; break; }
-      }
-      if (failed) { phase2.stopped = failed; break; }
-      phase2.challengeRounds += 1;
-    }
-  }
-
-  // Phase 3: the combiner writes the final answer from phase-1 outputs.
-  const combinerId = selection.combiner || selection.agents[0];
-  const combined = await callModel(combinerId, [
-    { role: "user", content: text },
-    { role: "user", content: "Combine these verified answers into one final answer. Keep file/path/line references and test evidence; drop unsupported claims.\n" + context },
-  ], counter, undefined, { usage: usageCtx, context: contextCtx });
-  if (!combined.ok) {
-    return { status: 503, body: { error: combined.reason, agentId: combinerId, agents: selection.agents, callsUsed: counter.callsUsed } };
-  }
-  // Strip real model names from the final answer too (M5).
-  const finalRaw = sanitizeAnswer(combined.answer);
-  // Phase Z: resolve [CALL:agent-id] markers in the final answer
-  // (gap #39) — the combiner is the source agent, the mission counter
-  // is the shared budget, and only the safe builtins are offered.
-  const missionTools = BUILTIN_TOOLS.filter((t) => !state.usage || state.usage.isToolEnabled(t.name));
-  const missionSession = createSession({ tools: missionTools, surface: "web-chat" });
-  const missionDispatcher = buildDispatcherTool(missionSession);
-  const resolvedFinal = await resolveAgentCallsIn(
-    finalRaw, combinerId, counter, usageCtx, contextCtx,
-    {
-      dispatch: (call) => dispatch(missionSession, call),
-      execute: createBuiltinExecutor().execute,
-      dispatcherTool: missionDispatcher,
+  const out = await executeMission(text, state.pool, async (agentId, messages, counter) => {
+    const called = await callModel(agentId, messages, counter, undefined, { usage: usageCtx, context: contextCtx });
+    return called.ok
+      ? { ok: true, answer: called.answer }
+      : { ok: false, reason: called.reason };
+  }, {
+    budget: body.budget,
+    sanitize: sanitizeAnswer,
+    verify: (answer) => verifyCodeClaims(answer, realModelNames()),
+    onAgentAnswer: (agentId, answer) => saveAgentTurn(agentId, contextCtx, text, answer),
+    pusher: state.pusher,
+    resolveCalls: async (finalRaw, combinerId, counter) => {
+      // Phase Z: resolve [CALL:agent-id] markers in the final answer
+      // (gap #39) — the combiner is the source agent, the mission
+      // counter is the shared budget, and only the safe builtins are
+      // offered. The executor sanitizes the resolved text again
+      // (Phase AO F-01); this closure only returns the resolved text
+      // plus the agent-calls field.
+      const missionTools = BUILTIN_TOOLS.filter((t) => !state.usage || state.usage.isToolEnabled(t.name));
+      const missionSession = createSession({ tools: missionTools, surface: "web-chat" });
+      const missionDispatcher = buildDispatcherTool(missionSession);
+      const resolved = await resolveAgentCallsIn(
+        finalRaw, combinerId, counter, usageCtx, contextCtx,
+        {
+          dispatch: (call) => dispatch(missionSession, call),
+          execute: createBuiltinExecutor().execute,
+          dispatcherTool: missionDispatcher,
+        },
+      );
+      return { text: resolved.text, agentCalls: agentCallsField(resolved) };
     },
-  );
-  // The delegated answers spliced in by resolveAgentCallsIn are raw
-  // provider text — executeAgentCall returns them unsanitized and
-  // the module's contract is that the CALLER sanitizes. Chat and WS
-  // sanitize after resolution; the mission path must too, or a real
-  // model name in a delegated answer leaks in the HTTP response.
-  const final = sanitizeAnswer(resolvedFinal.text);
-  // Phase AF (#72): the mission's output and stats go to the channel
-  // as well, so a watching client sees the end without polling.
-  if (state.pusher) {
-    await state.pusher.pushOutput(final);
-    await state.pusher.pushDone({ callsUsed: counter.callsUsed, maxCalls: budget.maxCalls, agents: selection.agents });
+  });
+  if (!out.ok) {
+    // A budget refusal is the client's fault (400); a failed provider
+    // call is ours (503). The executor's reason tells them apart.
+    if (out.reason === "over-call-budget" || out.reason === "too-many-agents") {
+      return { status: 400, body: { error: out.reason, agents: out.agents, calls: out.calls } };
+    }
+    return { status: 503, body: { error: out.reason, agentId: out.agentId, agents: out.agents, callsUsed: out.callsUsed } };
   }
-  return {
-    status: 200,
-    body: {
-      ok: true,
-      kind: "mission",
-      agents: selection.agents,
-      combiner: combinerId,
-      reason: selection.reason,
-      dropped: selection.dropped,
-      calls: selection.calls,
-      callsUsed: counter.callsUsed,
-      maxCalls: budget.maxCalls,
-      phases: { phase1, phase2 },
-      final,
-      finalIssues: verifyCodeClaims(final, realNames),
-      agentCalls: agentCallsField(resolvedFinal),
-    },
-  };
+  return { status: 200, body: out };
 }
 
 // ─── Phase V: POST /api/connect (gap #132) ─────────────────────────────
@@ -1789,8 +1809,12 @@ function createHttpHandler() {
         // Clients see ALIASES only (gap: H1). The real name (models.name /
         // api_model) never leaves the server. A served model with no alias
         // is skipped (fail-closed: it is not requestable by alias).
+        // Phase AQ (audit D-13): a disabled provider's models are NOT
+        // listed — the query joins providers and requires both sides
+        // enabled, exactly like refreshServed. The rows stay in the DB
+        // (Phase AQ D-16); they are just not served and not listed.
         const rows = state.db
-          .prepare("SELECT provider, name, api_model FROM models WHERE enabled = 1 ORDER BY priority ASC, provider ASC")
+          .prepare("SELECT m.provider, m.name, m.api_model FROM models m JOIN providers p ON p.id = m.provider WHERE m.enabled = 1 AND p.enabled = 1 ORDER BY m.priority ASC, m.provider ASC")
           .all();
         const seen = new Set();
         const data = [];

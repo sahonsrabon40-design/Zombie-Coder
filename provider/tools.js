@@ -98,8 +98,11 @@ function specFor(cfg) {
 // ─── DB capability gate ───────────────────────────────────────────────
 // Returns the tools array to send, or undefined when the DB says this
 // model cannot take tools. A missing DB handle or failed query denies:
-// an unproven capability must not be granted. An absent/NULL row stays
-// "unknown ⇒ allow" because the DB did not veto it.
+// an unproven capability must not be granted. Phase AQ (review F13):
+// a stored NULL — or a model with no DB row at all — is "unknown ⇒
+// DENY", the same rule as provider/index.js supports() and
+// provider/models/model-registry.js supportsCapability. All three
+// places used to disagree; now one rule holds everywhere.
 let MODELS_DB = null;
 let capabilityWarned = false;
 function capabilityUnknown(reason, err) {
@@ -121,7 +124,7 @@ function allowsTools(providerId, modelName) {
     const row = MODELS_DB.prepare(
       "SELECT supports_tools FROM models WHERE provider = ? AND (name = ? OR api_model = ?) LIMIT 1",
     ).get(providerId, modelName, modelName);
-    if (!row || row.supports_tools === null || row.supports_tools === undefined) return true;
+    if (!row || row.supports_tools === null || row.supports_tools === undefined) return false;
     return row.supports_tools === 1 || row.supports_tools === true || row.supports_tools === "1";
   } catch (e) {
     capabilityUnknown("query_failed", e);

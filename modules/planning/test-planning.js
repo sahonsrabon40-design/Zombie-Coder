@@ -58,9 +58,10 @@ function makePlanner(overrides = {}) {
 }
 
 function countingRunAgent(counter) {
-  return (agentId, _messages) => {
+  return async (agentId, _messages, c) => {
     counter.calls.push(agentId);
-    return "Answer from " + agentId + " with evidence, tested, see `server/api.js` line 12.";
+    if (c) c.callsUsed += 1;
+    return { ok: true, answer: "Answer from " + agentId + " with evidence, tested, see `server/api.js` line 12." };
   };
 }
 
@@ -386,58 +387,69 @@ throwsSync(
 );
 
 // ── Executor integration (UX): refused before ANY agent call ──────────────
-const missionGoal = "refactor the architecture following SOLID design pattern";
-const missionPlan = planner.createPlan(missionGoal);
-ok(missionPlan.valid, "ux: mission goal plans valid");
+// Phase AQ: the executor is async now, so this section awaits. The gate
+// itself stays synchronous — guardedExecute returns the executor's
+// promise, and awaiting a refused (non-promise) result is a no-op.
+(async () => {
+  const missionGoal = "refactor the architecture following SOLID design pattern";
+  const missionPlan = planner.createPlan(missionGoal);
+  ok(missionPlan.valid, "ux: mission goal plans valid");
 
-const refusedCounter = { calls: [] };
-const refusedResult = planner.guardedExecute(cycle, () =>
-  executor.dispatchMessage(
-    { type: "mission", input: missionGoal },
-    POOL,
-    countingRunAgent(refusedCounter),
-  ),
-);
-ok(!refusedResult.ok, "ux: unplanned mission is refused");
-eq(refusedResult.reason, "no-valid-plan", "ux: refusal reason is no-valid-plan");
-eq(refusedCounter.calls.length, 0, "ux: refused mission makes ZERO agent calls");
+  const refusedCounter = { calls: [] };
+  const refusedResult = await planner.guardedExecute(cycle, () =>
+    executor.executeMission(
+      missionGoal,
+      POOL,
+      countingRunAgent(refusedCounter),
+      { sanitize: (s) => s },
+    ),
+  );
+  ok(!refusedResult.ok, "ux: unplanned mission is refused");
+  eq(refusedResult.reason, "no-valid-plan", "ux: refusal reason is no-valid-plan");
+  eq(refusedCounter.calls.length, 0, "ux: refused mission makes ZERO agent calls");
 
-const plannedCounter = { calls: [] };
-const plannedResult = planner.guardedExecute(missionPlan, () =>
-  executor.dispatchMessage(
-    { type: "mission", input: missionGoal },
-    POOL,
-    countingRunAgent(plannedCounter),
-  ),
-);
-ok(plannedResult.ok, "ux: planned mission runs");
-ok(plannedCounter.calls.length > 0, "ux: planned mission actually calls agents");
-ok(
-  plannedResult.callsUsed <= missionPlan.ceiling,
-  "ux: planned mission callsUsed (" + plannedResult.callsUsed + ") stays inside the plan ceiling (" + missionPlan.ceiling + ")",
-);
-ok(
-  typeof plannedResult.final === "string" && plannedResult.final.length > 0,
-  "ux: planned mission returns a final answer",
-);
+  const plannedCounter = { calls: [] };
+  const plannedResult = await planner.guardedExecute(missionPlan, () =>
+    executor.executeMission(
+      missionGoal,
+      POOL,
+      countingRunAgent(plannedCounter),
+      { sanitize: (s) => s },
+    ),
+  );
+  ok(plannedResult.ok, "ux: planned mission runs");
+  ok(plannedCounter.calls.length > 0, "ux: planned mission actually calls agents");
+  ok(
+    plannedResult.callsUsed <= missionPlan.ceiling,
+    "ux: planned mission callsUsed (" + plannedResult.callsUsed + ") stays inside the plan ceiling (" + missionPlan.ceiling + ")",
+  );
+  ok(
+    typeof plannedResult.final === "string" && plannedResult.final.length > 0,
+    "ux: planned mission returns a final answer",
+  );
 
-// Full flow in one breath: goal -> plan -> gate -> execute -> answer.
-const flowCounter = { calls: [] };
-const flowPlan = planner.createPlan("fix the security vulnerability and XSS injection");
-planner.assertPlanned(flowPlan);
-const flowResult = planner.guardedExecute(flowPlan, () =>
-  executor.dispatchMessage(
-    { type: "mission", input: "fix the security vulnerability and XSS injection" },
-    POOL,
-    countingRunAgent(flowCounter),
-  ),
-);
-ok(flowResult.ok, "ux: full flow goal -> plan -> gate -> execute succeeds");
-ok(flowCounter.calls.length > 0, "ux: full flow calls agents");
-eq(
-  flowResult.agents.length,
-  flowPlan.agents.length,
-  "ux: executed agents match the planned agents",
-);
+  // Full flow in one breath: goal -> plan -> gate -> execute -> answer.
+  const flowCounter = { calls: [] };
+  const flowPlan = planner.createPlan("fix the security vulnerability and XSS injection");
+  planner.assertPlanned(flowPlan);
+  const flowResult = await planner.guardedExecute(flowPlan, () =>
+    executor.executeMission(
+      "fix the security vulnerability and XSS injection",
+      POOL,
+      countingRunAgent(flowCounter),
+      { sanitize: (s) => s },
+    ),
+  );
+  ok(flowResult.ok, "ux: full flow goal -> plan -> gate -> execute succeeds");
+  ok(flowCounter.calls.length > 0, "ux: full flow calls agents");
+  eq(
+    flowResult.agents.length,
+    flowPlan.agents.length,
+    "ux: executed agents match the planned agents",
+  );
 
-console.log("\nPlanning: " + pass + " tests passed");
+  console.log("\nPlanning: " + pass + " tests passed");
+})().catch((e) => {
+  console.error(e && e.stack ? e.stack : e);
+  process.exitCode = 1;
+});

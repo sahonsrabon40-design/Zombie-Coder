@@ -82,9 +82,19 @@ function seedModels({ db, providers }) {
       updated_at = excluded.updated_at
   `);
   let synced = 0;
+  // Phase AQ (audit D-16): a provider that is disabled — or absent from
+  // this run — keeps its model rows. The old code deleted EVERY stale
+  // non-pinned row, so disabling a provider wiped its models on the next
+  // boot. The stale prune is now scoped to the providers that took part
+  // in this run (enabled, even with an empty model list: an empty list
+  // means "serves nothing now", so its old rows ARE stale). Rows of a
+  // disabled provider, and rows an admin disabled (enabled = 0), are
+  // never pruned by the seed — disable, do not delete.
+  const syncedProviders = new Set();
   for (const p of providers) {
     if (!p || !p.id) throw new Error("models-seed: provider without id");
     if (p.enabled === false) continue;
+    syncedProviders.add(p.id);
     const models = Array.isArray(p.models) ? p.models : [];
     if (models.length === 0) continue;
     const priority = Number.isFinite(Number(p.priority)) ? Number(p.priority) : 99;
@@ -97,9 +107,13 @@ function seedModels({ db, providers }) {
     }
   }
   if (synced === 0) return { ok: false, reason: "no-models-in-env", synced: 0, staleDeleted: 0, pinnedKept: 0 };
+  const placeholders = [...syncedProviders].map(() => "?").join(",");
   const stale = db
-    .prepare("DELETE FROM models WHERE updated_at < ? AND COALESCE(pinned,0) = 0")
-    .run(now);
+    .prepare(
+      "DELETE FROM models WHERE provider IN (" + placeholders + ") " +
+      "AND updated_at < ? AND COALESCE(pinned,0) = 0 AND COALESCE(enabled,1) <> 0"
+    )
+    .run(...syncedProviders, now);
   const pinnedKept = db
     .prepare("SELECT COUNT(*) c FROM models WHERE COALESCE(pinned,0) = 1")
     .get().c;

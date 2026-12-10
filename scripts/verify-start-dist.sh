@@ -12,6 +12,11 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PORT="${START_DIST_PORT:-15115}"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/zbd-start-dist.XXXXXX")"
 PID=""
+# A fresh checkout has no dist/ yet (it is a build artifact, created by
+# the first start-all) — the "live dist must survive" check below only
+# means something when one existed before this run.
+LIVE_DIST_BEFORE=0
+[ -d "$ROOT/dist" ] && LIVE_DIST_BEFORE=1
 
 cleanup() {
   if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
@@ -53,8 +58,6 @@ env \
   HTTPS_PORT="$((PORT + 2))" \
   HTTPS_CERT_PATH="$TMP/cert.pem" \
   HTTPS_KEY_PATH="$TMP/key.pem" \
-  BRIDGE_AUTORUN=0 \
-  BRIDGE_PORT="$((PORT + 3))" \
   UDS="$TMP/mcp.sock" \
   UDS_PATH="$TMP/mcp.sock" \
   UDS_OPENAI=0 \
@@ -95,16 +98,26 @@ BUILT_AT="$("$NODE_BIN" -e 'const m=require(process.argv[1]);process.stdout.writ
 BUILT_TS="$(date -d "$BUILT_AT" +%s 2>/dev/null || echo 0)"
 [ "$BUILT_TS" -ge "$START_TS" ] || fail "manifest is stale builtAt=$BUILT_AT"
 
-# State and env are links to one checkout copy, never duplicated.
-[ -L "$TMP/dist/.env" ] || fail ".env is not a symlink"
-[ "$(readlink -f "$TMP/dist/.env")" = "$(readlink -f "$ROOT/.env")" ] || fail ".env link target"
+# State and env are links to one checkout copy, never duplicated. The
+# .env link exists only when the checkout has a .env: the build skips it
+# when there is none (a checkout without secrets boots fine), so the
+# symlink is required only then — never assert a link to a missing file.
+if [ -f "$ROOT/.env" ]; then
+  [ -L "$TMP/dist/.env" ] || fail ".env is not a symlink"
+  [ "$(readlink -f "$TMP/dist/.env")" = "$(readlink -f "$ROOT/.env")" ] || fail ".env link target"
+else
+  [ ! -e "$TMP/dist/.env" ] || fail ".env exists in dist without a source .env"
+fi
 for d in data logs cache locks .missionbarisal; do
   [ -L "$TMP/dist/$d" ] || fail "$d is not a symlink"
   [ "$(readlink -f "$TMP/dist/$d")" = "$(readlink -f "$ROOT/$d")" ] || fail "$d link target"
 done
 
 # The live dist/ must still exist; the isolated run must not delete it.
-[ -d "$ROOT/dist" ] || fail "live dist disappeared"
+# (Only when one existed before: a fresh checkout has none yet.)
+if [ "$LIVE_DIST_BEFORE" = "1" ]; then
+  [ -d "$ROOT/dist" ] || fail "live dist disappeared"
+fi
 
 # Live service path, when the unit exists. This is the proof that the service
 # starts the root launcher, not a copied dist/start.js.

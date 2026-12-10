@@ -62,6 +62,25 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// Copy a tree without the excluded top-level names (runtime state, the
+// built dist/, VCS metadata). Used for the D-16 reboot child so the
+// start-all launcher runs from its own isolated checkout.
+function copyTreeExcept(src, dest, excluded) {
+  fs.mkdirSync(dest, { recursive: true });
+  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+    if (excluded.indexOf(entry.name) !== -1) continue;
+    const s = path.join(src, entry.name);
+    const d = path.join(dest, entry.name);
+    if (entry.isDirectory()) {
+      copyTreeExcept(s, d, []);
+    } else if (entry.isSymbolicLink()) {
+      try { fs.symlinkSync(fs.readlinkSync(s), d); } catch (_) { fs.copyFileSync(fs.realpathSync(s), d); }
+    } else {
+      fs.copyFileSync(s, d);
+    }
+  }
+}
+
 process.env.PORT = String(TEST_PORT);
 process.env.BIND_HOST = "127.0.0.1";
 process.env.APP_ROOT = TMP;
@@ -74,7 +93,6 @@ process.env.GROQ_BASE = "http://127.0.0.1:9/v1";
 process.env.GEMINI_BASE = "http://127.0.0.1:9";
 process.env.OLLAMA_BASE = "http://127.0.0.1:9";
 process.env.OLLAMA_CLOUD_BASE = "http://127.0.0.1:9";
-process.env.BRIDGE_ENABLED = "0";
 
 const { main, state, callModel } = require("../api");
 const providerIndex = require("../provider/index");
@@ -412,20 +430,27 @@ async function mainTest() {
     "D-13: a disabled provider's models leave /v1/models",
     modelAliases(modelsOff).indexOf("code-arch") === -1,
   );
-  // Reboot on another port, same DATA_DIR (same models.db). Boot the
-  // child with `node api.js` directly: start.js --start-all rebuilds a
-  // dist copy and serves from it, and that copy cannot require
-  // ./package.json (MODULE_NOT_FOUND) — a start.js quirk, not a D-16
-  // fact. `node api.js` is the same boot the test itself uses.
+  // Reboot on another port, same DATA_DIR (same models.db). The child
+  // boots through the real launcher — `node start.js --start-all -s` —
+  // which rebuilds dist/ from source and serves dist/api.js from it.
+  // (Before the start-all fix this spawn used `node api.js` directly,
+  // because the dist copy could not require ./package.json — the
+  // MODULE_NOT_FOUND this fix removes.) The child runs from an
+  // isolated copy of the repo: start-all's cleanup kills sibling
+  // `node api.js` processes from its own project dir, and a copy keeps
+  // the reboot apart from the runbook tree this test runs from.
+  const childRoot = fs.mkdtempSync(path.join(os.tmpdir(), "zc-phase-aq-reboot-"));
+  copyTreeExcept(ROOT, childRoot, ["dist", "data", "logs", "cache", "locks", ".verify", ".git", "node_modules"]);
   const startLogFile = path.join(TMP, "start.log");
   const startOut = fs.openSync(startLogFile, "a");
   const childEnv = Object.assign({}, process.env, {
-    APP_ROOT: ROOT,
+    APP_ROOT: childRoot,
     PORT: String(START_PORT),
     BIND_HOST: "127.0.0.1",
+    ZC_DIST_DIR: path.join(childRoot, "dist"),
   });
-  const child = spawn(process.execPath, [path.join(ROOT, "api.js")], {
-    cwd: ROOT, env: childEnv, stdio: ["ignore", startOut, startOut],
+  const child = spawn(process.execPath, [path.join(childRoot, "start.js"), "--start-all", "-s"], {
+    cwd: childRoot, env: childEnv, stdio: ["ignore", startOut, startOut],
   });
   check("rebooted server comes up", await waitHealth(START_PORT, 60000));
   let modelsReboot = { status: 0, text: "{}" };
@@ -442,6 +467,7 @@ async function mainTest() {
     child.kill("SIGKILL");
   } catch (_) {}
   await sleep(500);
+  fs.rmSync(childRoot, { recursive: true, force: true });
   const rowsAfterReboot = state.db.prepare("SELECT COUNT(*) c FROM models WHERE provider = 'custom_1'").get().c;
   check("D-16: the disabled provider's model rows survive the reboot", rowsAfterReboot > 0, "rows=" + rowsAfterReboot);
   const enabled = state.db.prepare("UPDATE providers SET enabled = 1 WHERE id = 'custom_1'").run();

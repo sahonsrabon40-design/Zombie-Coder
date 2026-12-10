@@ -102,7 +102,6 @@ const VERSION = fs.existsSync(path.join(ROOT, "package.json"))
 
 const COPY_DIRS = [
   "agent",
-  "bridge",
   "lib",
   "modules",
   "provider",
@@ -122,8 +121,12 @@ const COPY_DIRS = [
 // start.js is the launcher and stays at the repo root. It is deliberately not
 // copied: a built tree must be started by that launcher, which rebuilds dist
 // every run, so a stale dist can never become a second entry point.
+// package.json IS copied: dist/api.js requires ./package.json for VERSION
+// at boot, so the build must include what the runtime requires — without
+// it start-all dies with MODULE_NOT_FOUND before serving anything.
 const COPY_FILES = [
   "api.js",
+  "package.json",
   "identity.json",
   "PERSONAS.md",
   "README.md",

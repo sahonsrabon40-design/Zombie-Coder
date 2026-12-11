@@ -5,6 +5,83 @@
 সোর্স প্রজেক্ট: `azurebluezone/zombiebd` — Mission Barisal
 লক্ষ্য: ইউজারের কাছ থেকে ইনপুট নিয়ে মডেল প্রোভাইডারের কাছে রাউটিং করে এক্সিকিউশন চালিয়ে ইউজারকে ফেরত দেওয়া।
 
+## ইনস্টল বা আপডেট — এক কমান্ড (ফেজ AZ)
+
+নতুন Linux মেশিনে সরাসরি গিট থেকে:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/sahonsrabon40-design/zombie/main/scripts/install.sh | bash
+```
+
+**আপডেট মানেই একই কমান্ড আবার চালানো।** ইনস্টল থাকলে জায়গাতেই আপডেট হবে —
+git checkout হলে `git pull --ff-only`, টারবল ইনস্টল হলে টারবল বদলি — আর
+`.env`, `data/`, `logs/`, `cache/`, `locks/` কখনো overwrite হবে না। git আপডেট
+ফেল করলে `reset --hard` নয়: পুরনো কোড থাকে, সমস্যা জানিয়ে setup চলবে;
+`--force` দিলে পুরনো ডিরেক্টরি backup রেখে (`.env` + runtime data সংরক্ষণ করে)
+নতুন করে ইনস্টল হবে।
+
+ম্যানুয়াল বিকল্প:
+
+```sh
+git clone https://github.com/sahonsrabon40-design/zombie.git
+cd zombie
+bash scripts/install.sh   # জায়গাতেই আপডেট + setup
+bash scripts/setup.sh     # শুধু মেশিন setup, আপডেট ধাপ ছাড়া
+```
+
+ইনস্টলার যা করে: (১) ইনস্টল ডিরেক্টরি বেছে নেয় (`--dir`/`ZC_INSTALL_DIR`,
+নাহলে বর্তমান checkout, নাহলে `~/zombiecoder`); (২) নতুন হলে temp-এ clone করে
+যাচাই (`api.js` + `scripts/setup.sh`) করে জায়গায় বসায় — ডাউনলোড ফেল করলে
+অর্ধেক clone থাকে না; (৩) `scripts/setup.sh` চালায় — Node 24+ চেক/ইনস্টল,
+`.env` না থাকলে তৈরি (থাকলে কখনো overwrite নয়), Caddy ইনস্টল/কনফিগ,
+edge template থেকে Caddyfile, বুটে DB seed, গেটওয়ে স্টার্ট, `/health` অপেক্ষা,
+URL ছাপা; (৪) হোম/চ্যাট/অ্যাডমিন URL আর প্রথম লগইনের পরের ধাপ জানায়।
+
+যেখানে আটকাতে পারে, ফলব্যাক: git না থাকলে বা clone ফেল করলে GitHub টারবল
+(`ZC_TARBALL_URL` override); curl না থাকলে wget, তারপর python3 (ডাউনলোড
+৩ বার retry, timeoutসহ); tar না থাকলে python3 tarfile; Node 24+ না থাকলে
+official tarball `~/.local`-এ checksum যাচাই করে (x64/arm64), তারপর package
+manager-এর nodejs ≥24 যাচাইসহ; sudo না থাকলে user-local ইনস্টল `~/.local`-এ
+(Node + Caddy binary); Caddy ইনস্টল না হলে gateway-only মোডে সরাসরি গেটওয়ে
+URL ছাপে, পরে setup আবার চালালেই Caddy যোগ হবে; গেটওয়ে পোর্ট ব্যস্ত থাকলে
+কোন পোর্ট আর `.env`-এ `PORT` বদলানোর কথা জানায় — অন্য প্রসেস কখনো kill করে
+না; ইনস্টল নয় এমন ডিরেক্টরি থাকলে overwrite অস্বীকার করে (`--force` backup
+রেখে এগোয়); নেটওয়ার্ক না থাকলে manual clone কমান্ডসহ পরিষ্কার এরর।
+
+### স্টার্ট স্ক্রিপ্টের অপশন
+
+| স্ক্রিপ্ট | অপশন | মানে |
+|---|---|---|
+| `install.sh` | `--dir DIR` | ইনস্টল/আপডেট ডিরেক্টরি |
+| `install.sh` | `--branch NAME` | git branch (ডিফল্ট `main`) |
+| `install.sh` | `--dry-run` | ইনস্টল/আপডেট পরিকল্পনা, কিছু বদলায় না |
+| `install.sh` | `--check` | read-only চেক (ইনস্টল থাকলে `setup.sh --check`) |
+| `install.sh` | `--force` | বাধা/ভিন্ন ডিরেক্টরি backup রেখে reinstall |
+| `install.sh` | `--skip-caddy` / `--no-start` / `--yes` | `setup.sh`-এ পাস হয় |
+| `setup.sh` | `--dry-run` / `--check` | setup পরিকল্পনা, কিছু বদলায় না |
+| `setup.sh` | `--yes` (`-y`) | non-interactive (ইনস্টল প্রশ্নে হ্যাঁ ধরে) |
+| `setup.sh` | `--skip-caddy` | শুধু গেটওয়ে, Caddy edge নয় |
+| `setup.sh` | `--no-start` | কনফিগ + বুটে seed, চালু থাকে না |
+| `start.js` | `--start-all -s` | `dist/` rebuild করে গেটওয়ে বুট |
+| `start.js` | `--build-only` / `--rebuild` | শুধু rebuild / থামিয়ে rebuild+restart+`/health` প্রমাণ |
+| `start.js` | `--status` / `--health-only` / `--tail` | লাইভ স্ট্যাটাস / হেলথ চেক / আজকের লগ |
+| `start.js` | `--config-all -c` | শুধু `config.json` লেখে |
+| `start.sh` | *(নেই)* | Node ≥24 চেক, `.env` না থাকলে তৈরি, `exec node start.js --start-all -s` |
+
+Env override: `ZC_INSTALL_DIR`, `ZC_REPO_URL`, `ZC_TARBALL_URL`, `ZC_BRANCH`,
+`ZC_NO_GIT=1` (জোর করে টারবল পথ)। পুরো লেখা: `bash scripts/install.sh --help`
+আর `bash scripts/setup.sh --help`।
+
+**প্রথম লগইন:** `http://127.0.0.1:5050/` খোলো (গেটওয়ে পোর্ট `PORT` env,
+ডিফল্ট `5050`; Caddy edge 80/443-এ, সেখানে `/admin*` 404 — অ্যাডমিন শুধু
+loopback-এ)। seed করা ডিফল্ট অ্যাডমিন দিয়ে লগইন করে **সাথে সাথে ডিফল্ট
+পাসওয়ার্ড বদলাও** — বুট লগ আর অ্যাডমিন প্যানেল ততক্ষণ WARNING দেবে।
+`npm install` লাগে না: ডিপেন্ডেন্সি শূন্য।
+
+> **UNVERIFIED:** clone/update/টারবল লজিক লোকাল git/টারবল fixture + dry-run
+> দিয়ে প্রমাণিত (`tests/test-install-script.js`); আসল প্যাকেজ ইনস্টল আর
+> Caddy TLS হ্যান্ডশেক ব্যবহারকারীর মেশিনে এই পরিবেশ থেকে চালানো হয়নি।
+
 ## এখন কোথায় আছি (২০২৬-১১-৩০)
 
 - **অডিট শেষ (২০২৬-১১-২৯):** ৭টা বড় অসংগতি। সবচেয়ে জরুরি: সিকিউরিটি P0 — ইন্টারনেটে খুলে দিলে যে কেউ shell চালাতে পারবে। ইন্টারনেটে খুলো না।
@@ -91,16 +168,10 @@ node start.js --start-all -s
 
 **সার্ভিস গ্রুপ (audio/video/image):** অডিও/ভিডিও/ছবির রুট কোন মডেল ব্যবহার করবে, সেটা `lib/service-mapping.js` + DB টেবিল `service_groups`/`service_models` ঠিক করে — রুট কোডে কোনো মডেলের নাম হার্ডকোড নেই। image সার্ভিস `supports_media=1` evidence থেকে seed হয়; audio/video খালি শুরু হয় — **ফেজ AY থেকে মডেল ম্যাপ না থাকলে রুট ৫০১ দেয় না**: টেক্সট/প্রম্পট স্বাভাবিক চ্যাট লুপে যায় আর সৎ JSON ফেরত আসে (`mapped:false`, `fallback:"chat-completion"`, সার্ভিসের নাম, মডেলের উত্তর) — ভুয়া অডিও/ভিডিও বাইট কখনো নয়, অজানা alias চাইলে ৪০৪। ছবি অংশে image ম্যাপিং না থাকলে honest placeholder দিয়ে completion হয়। অ্যাডমিন `GET /api/admin/services` দিয়ে ম্যাপিং দেখে, `POST`/`DELETE /api/admin/services/:service/models` দিয়ে বদলায়; নতুন মডেল ম্যাপ করলেই রুট কোড বদল ছাড়াই সেটা খুঁজে পায়। অডিও/ভিডিওর আসল প্রসেসিং এখনো নেই — ম্যাপ করা মডেলেও সৎ ৫০১ (অ্যাডাপ্টার নেই)।
 
-**সেটআপ স্ক্রিপ্ট (ফেজ AY):** নতুন Linux মেশিনে এক কমান্ডে —
-
-```sh
-bash scripts/setup.sh            # Node/Caddy চেক+ইনস্টল, .env, DB seed, গেটওয়ে + Caddy স্টার্ট, URL ছাপে
-bash scripts/setup.sh --dry-run  # কিছু বদলায় না, শুধু পরিকল্পনা দেখায়
-```
-
-`--check`, `--yes`, `--skip-caddy`, `--no-start` অপশন আছে। ইনস্টল guarded ও idempotent
-(apt/dnf/pacman); `.env` থাকলে overwrite হয় না। আসল প্যাকেজ ইনস্টল + Caddy TLS হ্যান্ডশেক
-এই পরিবেশে **UNVERIFIED** (`bash -n` + dry-run যাচাই হয়েছে)।
+**সেটআপ স্ক্রিপ্ট (ফেজ AY, AZ-তে শক্ত করা):** এক-কমান্ড ইনস্টল/আপডেট আর সব
+স্টার্ট-স্ক্রিপ্ট অপশন এই README-র একদম উপরে ("ইনস্টল বা আপডেট — এক কমান্ড")।
+আসল প্যাকেজ ইনস্টল + Caddy TLS হ্যান্ডশেক এই পরিবেশে **UNVERIFIED**
+(fixture + dry-run যাচাই হয়েছে)।
 
 **লগইন (ফেজ AY):** হোম পেজে Login / Registration / Chat মেনু। ইমেইল+পাসওয়ার্ড
 (`POST /api/auth/login`) বা API key — দুটোই চলে; রোল অনুযায়ী user → `/chat`, admin → `/admin`।

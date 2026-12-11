@@ -89,7 +89,27 @@ node start.js --start-all -s
 
 বুট লগে প্রতি ধাপে এক লাইন আসে (`[BOOT] env/paths/db/seed/services/notes/auth/health/pool/listen`) — কোথায় আটকায়, ধাপের নামেই দেখাবে। **প্রথম বুটে admin key একবার লগে ছাপে — সংরক্ষণ করতে হবে, আর দেখানো হবে না।** রুট: `GET /health` (পাবলিক), `POST /v1/chat/completions`, `POST /v1/completions`, `POST /v1/embeddings`, `POST /v1/audio/transcriptions`, `POST /v1/audio/speech`, `POST /v1/video/generations`, `POST /mcp`, `POST /api/chat/upload`, `POST /v1/mission`, `POST /api/mission` (alias), `GET /v1/models`, `GET /api/version`, `GET /api/rate-limit`, `POST /api/auth/verify|session|logout`, `POST /api/auth/register` (পাবলিক — অ্যাডমিন approve করলে চাবি মেলে), `GET /api/admin/registrations` + `POST /api/admin/registrations/:id/approve|reject` (admin), `GET /chat` + `GET /chat/project/:id` + `GET /admin` (পাবলিক HTML shell — ফিচার সব API-তে) + `GET /` (হোম পেজ — Accept negotiation: `text/html` হলে HTML, না হলে JSON ইনডেক্স) + `GET /api/chat/export` (নিজের সেশন ডেটা শুধু — Bearer সেশন টোকেন), `POST /api/connectors/:name/connect` + `GET /api/connectors/:name` + `DELETE /api/connectors/:name/disconnect` (ইউজার — নিজের কানেকশন শুধু) + `POST /api/connectors/:connector/call` (userId-স্কোপ), `/api/admin/users` (admin), `/api/admin/services` (admin — audio/video/image সার্ভিস গ্রুপের ম্যাপিং দেখা/বদলানো)। `/health` আর `/` ছাড়া সব রুটে Bearer সেশন বা `x-api-key` লাগে। মডেল না থাকলে চ্যাট `model-not-found` দিয়ে fail করে — অন্য মডেলে চুপচাপ যায় না। `ZC_MODEL` হলো deployment override: এজেন্টের নিজের মডেল না থাকলে এটাই চলে, তবে সেটাও served হতে হবে।
 
-**সার্ভিস গ্রুপ (audio/video/image):** অডিও/ভিডিও/ছবির রুট কোন মডেল ব্যবহার করবে, সেটা `lib/service-mapping.js` + DB টেবিল `service_groups`/`service_models` ঠিক করে — রুট কোডে কোনো মডেলের নাম হার্ডকোড নেই। image সার্ভিস `supports_media=1` evidence থেকে seed হয়; audio/video খালি শুরু হয় — মডেল না থাকলে রুট ৫০১ দিয়ে সরাসরি বলে "এই সার্ভিসে কোনো মডেল ম্যাপ করা নেই", চুপচাপ অন্য মডেলে যায় না। অ্যাডমিন `GET /api/admin/services` দিয়ে ম্যাপিং দেখে, `POST`/`DELETE /api/admin/services/:service/models` দিয়ে বদলায়; নতুন মডেল ম্যাপ করলেই রুট কোড বদল ছাড়াই সেটা খুঁজে পায়। অডিও/ভিডিওর আসল প্রসেসিং এখনো নেই — ম্যাপ করা মডেলেও ৫০১ (অ্যাডাপ্টার নেই)।
+**সার্ভিস গ্রুপ (audio/video/image):** অডিও/ভিডিও/ছবির রুট কোন মডেল ব্যবহার করবে, সেটা `lib/service-mapping.js` + DB টেবিল `service_groups`/`service_models` ঠিক করে — রুট কোডে কোনো মডেলের নাম হার্ডকোড নেই। image সার্ভিস `supports_media=1` evidence থেকে seed হয়; audio/video খালি শুরু হয় — **ফেজ AY থেকে মডেল ম্যাপ না থাকলে রুট ৫০১ দেয় না**: টেক্সট/প্রম্পট স্বাভাবিক চ্যাট লুপে যায় আর সৎ JSON ফেরত আসে (`mapped:false`, `fallback:"chat-completion"`, সার্ভিসের নাম, মডেলের উত্তর) — ভুয়া অডিও/ভিডিও বাইট কখনো নয়, অজানা alias চাইলে ৪০৪। ছবি অংশে image ম্যাপিং না থাকলে honest placeholder দিয়ে completion হয়। অ্যাডমিন `GET /api/admin/services` দিয়ে ম্যাপিং দেখে, `POST`/`DELETE /api/admin/services/:service/models` দিয়ে বদলায়; নতুন মডেল ম্যাপ করলেই রুট কোড বদল ছাড়াই সেটা খুঁজে পায়। অডিও/ভিডিওর আসল প্রসেসিং এখনো নেই — ম্যাপ করা মডেলেও সৎ ৫০১ (অ্যাডাপ্টার নেই)।
+
+**সেটআপ স্ক্রিপ্ট (ফেজ AY):** নতুন Linux মেশিনে এক কমান্ডে —
+
+```sh
+bash scripts/setup.sh            # Node/Caddy চেক+ইনস্টল, .env, DB seed, গেটওয়ে + Caddy স্টার্ট, URL ছাপে
+bash scripts/setup.sh --dry-run  # কিছু বদলায় না, শুধু পরিকল্পনা দেখায়
+```
+
+`--check`, `--yes`, `--skip-caddy`, `--no-start` অপশন আছে। ইনস্টল guarded ও idempotent
+(apt/dnf/pacman); `.env` থাকলে overwrite হয় না। আসল প্যাকেজ ইনস্টল + Caddy TLS হ্যান্ডশেক
+এই পরিবেশে **UNVERIFIED** (`bash -n` + dry-run যাচাই হয়েছে)।
+
+**লগইন (ফেজ AY):** হোম পেজে Login / Registration / Chat মেনু। ইমেইল+পাসওয়ার্ড
+(`POST /api/auth/login`) বা API key — দুটোই চলে; রোল অনুযায়ী user → `/chat`, admin → `/admin`।
+প্রথম বুটে ডিফল্ট admin/user অ্যাকাউন্ট seed হয় (থাকলে বদলায় না; `ADMIN_EMAIL`/`ADMIN_PASSWORD`/
+`DEFAULT_USER_EMAIL`/`DEFAULT_USER_PASSWORD` env দিয়ে বদলানো যায়)। ডিফল্ট পাসওয়ার্ড সক্রিয়
+থাকলে বুট লগে WARNING আর অ্যাডমিন প্যানেলে ব্যানার থাকে — **প্রথম কাজ পাসওয়ার্ড বদলানো**
+(প্যানেল থেকে বা `POST /api/auth/change-password`)। অ্যাডমিন প্যানেলে (`/admin`) Service Mapping
+(multi-select), Agents ম্যাপিং, Connectors, Conversations, ইউজার ব্যবস্থাপনা, মডেল Test/Playground,
+প্রোভাইডার add/test/sync/delete — সব API-based, HTML শুধু shell।
 
 ## টেস্ট চালানো
 
